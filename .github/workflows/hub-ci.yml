@@ -20,4 +20,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Declared-secret gate
-        run: python3 .github/scripts/check-declared-secrets.py .github/workflows/*.yml
+        run: python3 .github/scripts/check-declared-secrets.py .github/workflows/*.yml .github/actions/*/action.yml

@@ -49,10 +49,16 @@ def main(args):
             fail = 1
             continue
         text = path.read_text()
+        used = set(re.findall(r"\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)", text))
+        if ".github/actions/" in str(path):
+            # composite actions have no secrets context at all; every ref is invalid
+            if used:
+                print(f"{arg}: action references secrets.* which composite actions cannot use: {sorted(used)}")
+                fail = 1
+            continue
         if "workflow_call" not in text:
             continue
         declared = declared_secrets(text)
-        used = set(re.findall(r"secrets\.([A-Za-z_][A-Za-z0-9_]*)", text))
         undeclared = used - declared - IMPLICIT
         if undeclared:
             print(f"{path}: referenced but undeclared secrets: {sorted(undeclared)}")
