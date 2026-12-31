@@ -1,22 +1,12 @@
 name: ci
-
-on:
-  workflow_call:
-    secrets:
-      LAB_AUTOMATION_PRIVATE_KEY:
-        required: false
-
-permissions: {}
-
-jobs:
-  test:
-    permissions:
-      contents: read
-    if: >-
-      (github.event_name != 'push' || github.ref_name == github.event.repository.default_branch) &&
-      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: ubuntu-24.04
-    steps:
+description: Ecosystem CI gate for lab repos - detects Node and Python, installs locked dependencies, runs declared build/test scripts.
+inputs:
+  github-token:
+    description: Token used to read sentinel files from the default branch (pass secrets.GITHUB_TOKEN).
+    required: true
+runs:
+  using: composite
+  steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Select Node version
@@ -63,7 +53,7 @@ jobs:
       - name: Node ecosystem
         if: steps.detect.outputs.node == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ inputs.github-token }}
           REPO: ${{ github.repository }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         shell: bash
@@ -231,7 +221,7 @@ jobs:
       - name: Python ecosystem
         if: steps.detect.outputs.python == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ inputs.github-token }}
           REPO: ${{ github.repository }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         shell: bash
@@ -264,7 +254,7 @@ jobs:
                 if [ "$source_builds" = true ]; then
                   uv sync --locked # NOSONAR: source builds opted in via .github/ci-allow-source-builds
                 else
-                  uv sync --locked --no-build --no-install-project --no-install-workspace
+                  uv sync --locked --no-build # installs the project so tests can import it; --no-install-* breaks src-layout imports
                 fi
               elif [ -f pyproject.toml ] && grep -Eq '^[[:space:]]*\[[[:space:]]*project[[:space:]]*\]' pyproject.toml \
                   && [ "$unlocked" = false ]; then
@@ -282,7 +272,7 @@ jobs:
                 if [ "$source_builds" = true ]; then
                   uv sync # NOSONAR: source builds opted in via .github/ci-allow-source-builds
                 else
-                  uv sync --no-build --no-install-project --no-install-workspace # NOSONAR: unlocked install opted in via .github/ci-allow-unlocked-pyproject
+                  uv sync --no-build # NOSONAR: unlocked install opted in via .github/ci-allow-unlocked-pyproject; installs the project for test imports
                 fi
               elif [ -f pyproject.toml ]; then
                 echo "::notice::$dir: pyproject.toml without uv.lock or requirements files; no dependencies installed"
@@ -335,7 +325,7 @@ jobs:
       - name: No code ecosystem
         if: steps.detect.outputs.node == 'false' && steps.detect.outputs.python == 'false'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ inputs.github-token }}
           REPO: ${{ github.repository }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         shell: bash
