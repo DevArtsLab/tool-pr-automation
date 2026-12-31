@@ -44,12 +44,17 @@ jobs:
             echo "job.workflow_ref carried no ref; refusing to fetch from an unpinned ref"
             exit 1
           fi
+          hub_repo="${HUB_REF%/.github/*}"
+          if ! [[ "$hub_repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo "job.workflow_ref carried an unexpected repo path: $hub_repo"
+            exit 1
+          fi
           encoded_ref=$(jq -rn --arg v "$ref" '$v | @uri')
-          metadata=$(gh api "repos/DevArtsLab/tool-pr-automation/contents/.github/scripts/classify-dep-pr.sh?ref=$encoded_ref")
+          metadata=$(gh api "repos/$hub_repo/contents/.github/scripts/classify-dep-pr.sh?ref=$encoded_ref")
           type=$(printf '%s' "$metadata" | jq -r .type)
           expected_sha=$(printf '%s' "$metadata" | jq -r .sha)
           if [[ "$type" != "file" || -z "$expected_sha" || "$expected_sha" == "null" ]]; then
-            echo "classify-dep-pr.sh metadata is invalid at tool-pr-automation@$ref"
+            echo "classify-dep-pr.sh metadata is invalid at $hub_repo@$ref"
             exit 1
           fi
           classifier="$RUNNER_TEMP/classify-dep-pr.sh"
@@ -301,12 +306,17 @@ jobs:
             echo "job.workflow_ref carried no ref; refusing to fetch from an unpinned ref"
             exit 1
           fi
+          hub_repo="${HUB_REF%/.github/*}"
+          if ! [[ "$hub_repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo "job.workflow_ref carried an unexpected repo path: $hub_repo"
+            exit 1
+          fi
           encoded_ref=$(jq -rn --arg v "$ref" '$v | @uri')
-          metadata=$(gh api "repos/DevArtsLab/tool-pr-automation/contents/.github/scripts/classify-dep-pr.sh?ref=$encoded_ref")
+          metadata=$(gh api "repos/$hub_repo/contents/.github/scripts/classify-dep-pr.sh?ref=$encoded_ref")
           type=$(printf '%s' "$metadata" | jq -r .type)
           expected_sha=$(printf '%s' "$metadata" | jq -r .sha)
           if [[ "$type" != "file" || -z "$expected_sha" || "$expected_sha" == "null" ]]; then
-            echo "classify-dep-pr.sh metadata is invalid at tool-pr-automation@$ref"
+            echo "classify-dep-pr.sh metadata is invalid at $hub_repo@$ref"
             exit 1
           fi
           classifier="$RUNNER_TEMP/classify-dep-pr.sh"
