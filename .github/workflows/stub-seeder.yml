@@ -174,13 +174,14 @@ jobs:
                       norm() { sed -E 's/@v[0-9]+(\.[0-9]+)*(-canary)?/@TAG/g'; }
                       remote_norm=$(printf '%s' "$FETCHED" | norm)
                       local_norm=$(norm < "$STUB_DIR/$f")
-                      remote_tag=$(printf '%s' "$FETCHED"                         | grep -oE '@v[0-9]+(\.[0-9]+)*(-canary)?' | head -1)
+                      remote_tag=$(printf '%s' "$FETCHED" \
+                        | grep -oE '@v[0-9]+(\.[0-9]+)*(-canary)?' | head -1 || true)
+                      want_tag=@v1
+                      is_canary "$repo" && want_tag=@v1-canary
                       if [ "$remote_norm" != "$local_norm" ]; then
                         drifted+=("$dest (same schema $want_schema, content differs; not rewritten)")
-                      elif [ "$remote_tag" != "@v1" ] && ! is_canary "$repo"; then
-                        drifted+=("$dest (pinned $remote_tag but repo is not in canary-repos.txt)")
-                      elif [ "$remote_tag" = "@v1" ] && is_canary "$repo"; then
-                        drifted+=("$dest (canary repo pinned $remote_tag instead of @v1-canary)")
+                      elif [ "$remote_tag" != "$want_tag" ]; then
+                        drifted+=("$dest (pinned ${remote_tag:-no @vN tag} instead of $want_tag)")
                       fi
                     fi
                     ;;
@@ -445,7 +446,12 @@ jobs:
                 elif [[ "$dest" == .github/ci-allow-* ]]; then
                   content=$(printf '\n' | base64)
                 else
-                  content=$(base64 < "$STUB_DIR/${dest##*/}")
+                  if is_canary "$repo"; then
+                    content=$(sed -E "/uses:.*\\/$HUB\\//s/@v1([[:space:]]*)$/@v1-canary\\1/" \
+                      "$STUB_DIR/${dest##*/}" | base64)
+                  else
+                    content=$(base64 < "$STUB_DIR/${dest##*/}")
+                  fi
                 fi
                 sha_arg=()
                 if [ "$verb" = update ]; then
