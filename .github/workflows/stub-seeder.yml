@@ -58,18 +58,19 @@ jobs:
             .github/scripts/classify-dep-pr.sh
           )
 
-          payload_missing=()
-          for f in "${stubs[@]}"; do
-            [ -s "$STUB_DIR/$f" ] || payload_missing+=("$f")
-          done
-          if [ "${#payload_missing[@]}" -gt 0 ]; then
-            echo "ERROR stub payload missing or empty under $STUB_DIR: ${payload_missing[*]}"
-            exit 1
-          fi
-
           stub_schema() {
             sed -n 's/^# stub-schema: \([0-9][0-9]*\).*/\1/p' "$1" | head -1
           }
+
+          payload_missing=()
+          for f in "${stubs[@]}"; do
+            [ -s "$STUB_DIR/$f" ] && [ -n "$(stub_schema "$STUB_DIR/$f")" ] \
+              || payload_missing+=("$f")
+          done
+          if [ "${#payload_missing[@]}" -gt 0 ]; then
+            echo "ERROR stub payload missing, empty, or lacks '# stub-schema: N' under $STUB_DIR: ${payload_missing[*]}"
+            exit 1
+          fi
 
           remote_exists() {
             local resp status
@@ -289,7 +290,7 @@ jobs:
                 fetch_file "$codeowners_path" || true
                 if [ "$lookup_failed" = 0 ] && ! is_crypted "$codeowners_path" \
                     && ! printf '%s\n' "$FETCHED" \
-                    | grep -Eq '^[[:space:]]*(\*|/\.github/(\*|allow-\*))[[:space:]]'; then
+                    | grep -Eq '^[[:space:]]*(\*|/\.github/?|/\.github/(\*|\*allow-\*|ci-allow-[^[:space:]]*))[[:space:]]'; then
                   codeowners_patch=("$codeowners_path")
                   codeowners_body=$FETCHED
                 fi
@@ -402,7 +403,7 @@ jobs:
               [ "${#deletions[@]}" -eq 0 ] || echo "DEL   $repo: ${deletions[*]}"
               [ "${#drifted[@]}" -eq 0 ] || echo "DRIFT $repo: ${drifted[*]}"
               [ "${#codeowners_patch[@]}" -eq 0 ] \
-                || echo "MISS  $repo: ${codeowners_patch[*]} lacks a /.github/allow-* rule"
+                || echo "MISS  $repo: ${codeowners_patch[*]} lacks a /.github/*allow-* rule"
               [ "$APPLY" = "true" ] || exit 0
 
               def=$(gh api "repos/$ORG/$repo" --jq .default_branch)
@@ -448,7 +449,7 @@ jobs:
 
               for p in ${codeowners_patch[@]+"${codeowners_patch[@]}"}; do
                 file_sha=$(gh api "repos/$ORG/$repo/contents/$p?ref=$branch" --jq .sha)
-                content=$(printf '%s\n/.github/allow-* @%s\n' \
+                content=$(printf '%s\n/.github/*allow-* @%s\n' \
                   "$codeowners_body" "${OWNER:?set FLEET_OWNER repo variable}" | base64)
                 gh api -X PUT "repos/$ORG/$repo/contents/$p" \
                   -f message="stub-seeder: update $p" \
@@ -467,7 +468,7 @@ jobs:
                 [ "${#missing[@]}" -eq 0 ] || pr_body="$pr_body"$'\n\n'"Added: ${missing[*]}"
                 [ "${#updates[@]}" -eq 0 ] || pr_body="$pr_body"$'\n'"Updated: ${updates[*]}"
                 [ "${#deletions[@]}" -eq 0 ] || pr_body="$pr_body"$'\n'"Removed: ${deletions[*]}"
-                [ "${#codeowners_patch[@]}" -eq 0 ] || pr_body="$pr_body"$'\n'"Updated: ${codeowners_patch[*]} (/.github/allow-* rule)"
+                [ "${#codeowners_patch[@]}" -eq 0 ] || pr_body="$pr_body"$'\n'"Updated: ${codeowners_patch[*]} (/.github/*allow-* rule)"
                 if gh pr create -R "$ORG/$repo" --base "$def" --head "$branch" \
                   --title "stub-seeder: install reusable caller stubs" \
                   --body "$pr_body"; then
@@ -483,5 +484,5 @@ jobs:
                 -R "$ORG/$repo" --body '["devin-ai-integration[bot]"]' >/dev/null 2>&1; then
               echo "WARN  $repo: could not set AUTO_MERGE_DISMISS_REVIEWERS (app needs Variables: write, or set manually)"
             fi
-          )
+          ) || echo "ERROR $repo: seeder step failed mid-run; continuing with next repo"
           done
