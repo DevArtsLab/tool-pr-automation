@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Fail when a reusable workflow references secrets.<NAME> that is not
-declared under on.workflow_call.secrets. secrets.GITHUB_TOKEN is implicit
-and exempt. Usage: check-declared-secrets.py <workflow files>"""
+declared under on.workflow_call.secrets, or when a composite action
+references secrets.* at all (actions have no secrets context).
+secrets.GITHUB_TOKEN is implicit and exempt.
+Usage: check-declared-secrets.py <workflow/action files>"""
 import re
 import sys
 from pathlib import Path
@@ -17,11 +19,12 @@ def used_secrets(text):
         used.update(SECRET_REF.findall(expr))
     lines = text.splitlines()
     for i, line in enumerate(lines):
-        m = re.match(r"^(\s*)(?:-\s*)?if:\s*(.*)$", line)
+        m = re.match(r"^(\s*(?:-\s*)?)if:\s*(.*)$", line)
         if not m:
             continue
         used.update(SECRET_REF.findall(m.group(2)))
-        if m.group(2).lstrip()[:1] not in ">|":
+        value = m.group(2).strip()
+        if value and value[:1] not in ">|":
             continue
         indent = len(m.group(1))
         for cont in lines[i + 1:]:
