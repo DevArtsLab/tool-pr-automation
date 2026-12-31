@@ -4,6 +4,7 @@ declared under on.workflow_call.secrets. secrets.GITHUB_TOKEN is implicit
 and exempt. Usage: check-declared-secrets.py <workflow files>"""
 import re
 import sys
+from pathlib import Path
 
 IMPLICIT = {"GITHUB_TOKEN"}
 
@@ -38,10 +39,16 @@ def declared_secrets(text):
     return names
 
 
-def main(paths):
+def main(args):
     fail = 0
-    for path in paths:
-        text = open(path).read()
+    root = Path.cwd().resolve()
+    for arg in args:
+        path = (root / arg).resolve()
+        if not path.is_relative_to(root):
+            print(f"{arg}: outside workspace; refusing")
+            fail = 1
+            continue
+        text = path.read_text()
         if "workflow_call" not in text:
             continue
         declared = declared_secrets(text)
