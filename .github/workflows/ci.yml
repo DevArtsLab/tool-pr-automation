@@ -161,7 +161,8 @@ jobs:
                       *) if match_glob "$rel" "$g"; then covered=1; fi ;;
                     esac
                   done <<< "$globs"
-                  if [ "$covered" = 1 ] && [ "$excluded" = 0 ]; then break; fi
+                  [ "$excluded" = 0 ] || covered=0
+                  if [ "$covered" = 1 ]; then break; fi
                 fi
               done
             fi
