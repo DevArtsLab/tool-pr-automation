@@ -1,4 +1,4 @@
-# stub-schema: 1
+# stub-schema: 2
 name: conflict-watch
 
 on:
@@ -11,6 +11,10 @@ on:
 
 jobs:
   watch:
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     uses: DevArtsLab/tool-pr-automation/.github/workflows/conflict-watch.yml@v1
     secrets:
       LAB_AUTOMATION_PRIVATE_KEY: ${{ secrets.LAB_AUTOMATION_PRIVATE_KEY }}

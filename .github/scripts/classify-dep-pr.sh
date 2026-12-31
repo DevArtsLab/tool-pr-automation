@@ -60,7 +60,12 @@ if [[ "$major_count" -ge 2 ]]; then
   exit 0
 fi
 if [[ "$version_count" -ge 2 ]]; then
-  non_major=1
+  minor_count=$(printf '%s\n' "$versions" | cut -d. -f2 | sort -u | grep -c .)
+  sole_major=$(printf '%s\n' "$versions" | cut -d. -f1 | sort -u)
+  # 0.x minor bumps are semver-breaking, so same-major clears the hold only at >=1.
+  if [[ "$sole_major" != "0" || "$minor_count" -lt 2 ]]; then
+    non_major=1
+  fi
 fi
 
 if [[ "$non_major" = 0 ]]; then
