@@ -4,3 +4,4 @@
 /stubs/ @AmirhosseinOlyaei
 **/.github/ci-allow-* @AmirhosseinOlyaei
 /.github/fleet-exclude.txt @AmirhosseinOlyaei
+/.github/canary-repos.txt @AmirhosseinOlyaei
