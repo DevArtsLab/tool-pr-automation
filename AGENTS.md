@@ -10,6 +10,8 @@ tool-pr-automation - DevArts Lab project. Central reusable workflows for lab PR 
 - `.github/scripts/classify-dep-pr.sh`: dependency-PR classifier; the merge path fetches it from the caller-pinned hub repo (parsed out of `job.workflow_ref`, org-agnostic) with a blob-sha integrity check.
 - `.github/scripts/check-declared-secrets.py`: gate failing when a reusable file references `secrets.<NAME>` not declared under `on.workflow_call.secrets`.
 - `stubs/`: reference caller stubs installed into fleet repos by the seeder; `stub-schema` version comment gates rewrites.
+- `.github/workflows/stub-seeder.yml`: fleet control plane (workflow_dispatch + weekly schedule); installs missing stubs, upgrades stubs on schema bump, replaces legacy full-copy workflows, deletes `fleet-sync.yml` and per-repo `classify-dep-pr.sh`, provisions CODEOWNERS/sentinels, audits shadowing vars; skips ciphertext files.
+- `.github/fleet-exclude.txt`: repos out of seeder scope.
 
 ## Verification
 
