@@ -7,6 +7,28 @@ import sys
 from pathlib import Path
 
 IMPLICIT = {"GITHUB_TOKEN"}
+SECRET_REF = re.compile(r"secrets\.([A-Za-z_][A-Za-z0-9_]*)")
+EXPR = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
+
+
+def used_secrets(text):
+    used = set()
+    for expr in EXPR.findall(text):
+        used.update(SECRET_REF.findall(expr))
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        m = re.match(r"^(\s*)(?:-\s*)?if:\s*(.*)$", line)
+        if not m:
+            continue
+        used.update(SECRET_REF.findall(m.group(2)))
+        if m.group(2).lstrip()[:1] not in ">|":
+            continue
+        indent = len(m.group(1))
+        for cont in lines[i + 1:]:
+            if cont.strip() and len(cont) - len(cont.lstrip()) <= indent:
+                break
+            used.update(SECRET_REF.findall(cont))
+    return used
 
 
 def declared_secrets(text):
@@ -49,7 +71,7 @@ def main(args):
             fail = 1
             continue
         text = path.read_text()
-        used = set(re.findall(r"\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)", text))
+        used = used_secrets(text)
         if ".github/actions/" in str(path):
             # composite actions have no secrets context at all; every ref is invalid
             if used:

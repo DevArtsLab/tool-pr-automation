@@ -13,7 +13,7 @@ tool-pr-automation - DevArts Lab project. Central reusable workflows for lab PR 
 
 ## Verification
 
-- `python3 .github/scripts/check-declared-secrets.py .github/workflows/*.yml` must pass before any workflow edit ships.
+- `python3 .github/scripts/check-declared-secrets.py .github/workflows/*.yml .github/actions/*/action.yml` must pass before any workflow or action edit ships.
 - A change to a reusable file is a fleet-wide behavior change; release via `v1-canary` first, promote `v1` only after the bake gate.
 
 ## Documentation style
