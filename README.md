@@ -15,7 +15,7 @@ DevArts Lab project. Agent conventions: [AGENTS.md](AGENTS.md).
 
 | File                          | Caller triggers                                            | Consumed secret             |
 | ----------------------------- | ---------------------------------------------------------- | --------------------------- |
-| `ci.yml`                      | push, pull_request, workflow_dispatch                      | none (mapping optional)     |
+| `actions/ci` (composite)     | push, pull_request, workflow_dispatch                      | none                        |
 | `auto-pr.yml`                 | push                                                       | LAB_AUTOMATION_PRIVATE_KEY  |
 | `auto-merge-on-approve.yml`   | pull_request_review, check_run, workflow_run (workflow ci) | LAB_AUTOMATION_PRIVATE_KEY  |
 | `conflict-watch.yml`          | push, pull_request, cron, workflow_dispatch                | none (mapping optional)     |
@@ -24,6 +24,7 @@ DevArts Lab project. Agent conventions: [AGENTS.md](AGENTS.md).
 
 - Pin `@v1` in caller stubs; the canary cohort pins `@v1-canary`.
 - Pass `LAB_AUTOMATION_PRIVATE_KEY` by name; `vars`, `secrets`, `github` resolve in the caller context.
+- `ci` is a composite action (keeps the required `test` check name); the other three are reusable workflows.
 - Caller stubs declare no workflow-level permissions; each reusable file scopes its own jobs.
 
 ## Releases
