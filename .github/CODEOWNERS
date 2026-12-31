@@ -1,0 +1,5 @@
+/.github/workflows/ @AmirhosseinOlyaei
+/.github/scripts/ @AmirhosseinOlyaei
+/.github/CODEOWNERS @AmirhosseinOlyaei
+/stubs/ @AmirhosseinOlyaei
+**/.github/ci-allow-* @AmirhosseinOlyaei

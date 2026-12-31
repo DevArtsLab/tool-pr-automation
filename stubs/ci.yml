@@ -1,0 +1,14 @@
+# stub-schema: 1
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: test
+    uses: DevArtsLab/tool-pr-automation/.github/workflows/ci.yml@v1
+    secrets:
+      LAB_AUTOMATION_PRIVATE_KEY: ${{ secrets.LAB_AUTOMATION_PRIVATE_KEY }}
