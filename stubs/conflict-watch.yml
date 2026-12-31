@@ -1,0 +1,16 @@
+# stub-schema: 1
+name: conflict-watch
+
+on:
+  push:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+jobs:
+  watch:
+    uses: DevArtsLab/tool-pr-automation/.github/workflows/conflict-watch.yml@v1
+    secrets:
+      LAB_AUTOMATION_PRIVATE_KEY: ${{ secrets.LAB_AUTOMATION_PRIVATE_KEY }}
