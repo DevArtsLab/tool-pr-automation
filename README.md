@@ -25,7 +25,8 @@ DevArts Lab project. Agent conventions: [AGENTS.md](AGENTS.md).
 - Pin `@v1` in caller stubs; the canary cohort pins `@v1-canary`.
 - Pass `LAB_AUTOMATION_PRIVATE_KEY` by name; `vars`, `secrets`, `github` resolve in the caller context.
 - `ci` is a composite action (keeps the required `test` check name); the other three are reusable workflows.
-- Caller stubs declare no workflow-level permissions; each reusable file scopes its own jobs.
+- `auto-pr` bounds the default token at workflow level to read-only contents and pull-requests; `auto-merge-on-approve` sets `permissions: {}`.
+- `conflict-watch` and `ci` declare no workflow-level permissions; each scopes its own jobs.
 
 ## Releases
 
