@@ -44,7 +44,7 @@ jobs:
             echo "job.workflow_ref carried no ref; refusing to fetch from an unpinned ref"
             exit 1
           fi
-          hub_repo="${HUB_REF%%/.github/*}"
+          hub_repo="${HUB_REF%/.github/*}"
           if ! [[ "$hub_repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
             echo "job.workflow_ref carried an unexpected repo path: $hub_repo"
             exit 1
@@ -306,7 +306,7 @@ jobs:
             echo "job.workflow_ref carried no ref; refusing to fetch from an unpinned ref"
             exit 1
           fi
-          hub_repo="${HUB_REF%%/.github/*}"
+          hub_repo="${HUB_REF%/.github/*}"
           if ! [[ "$hub_repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
             echo "job.workflow_ref carried an unexpected repo path: $hub_repo"
             exit 1
