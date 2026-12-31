@@ -4,7 +4,8 @@ tool-pr-automation - DevArts Lab project. Central reusable workflows for lab PR 
 
 ## Project map
 
-- `.github/workflows/{ci,auto-pr,auto-merge-on-approve,conflict-watch}.yml`: reusable workflows consumed by fleet caller stubs via `uses: DevArtsLab/tool-pr-automation/...@<tag>`.
+- `.github/workflows/{auto-pr,auto-merge-on-approve,conflict-watch}.yml`: reusable workflows consumed by fleet caller stubs via `uses: DevArtsLab/tool-pr-automation/...@<tag>`.
+- `.github/actions/ci/action.yml`: composite action consumed by the ci caller stub via `uses: DevArtsLab/tool-pr-automation/.github/actions/ci@<tag>`; preserves the required `test` check name.
 - `.github/workflows/hub-ci.yml`: this repo's own check; emits the required `test` check.
 - `.github/scripts/classify-dep-pr.sh`: dependency-PR classifier; the merge path fetches it from this repo at the caller-pinned ref with a blob-sha integrity check.
 - `.github/scripts/check-declared-secrets.py`: gate failing when a reusable file references `secrets.<NAME>` not declared under `on.workflow_call.secrets`.

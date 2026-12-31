@@ -254,7 +254,7 @@ runs:
                 if [ "$source_builds" = true ]; then
                   uv sync --locked # NOSONAR: source builds opted in via .github/ci-allow-source-builds
                 else
-                  uv sync --locked --no-build
+                  uv sync --locked --no-build --no-install-project --no-install-workspace
                 fi
               elif [ -f pyproject.toml ] && grep -Eq '^[[:space:]]*\[[[:space:]]*project[[:space:]]*\]' pyproject.toml \
                   && [ "$unlocked" = false ]; then
@@ -272,7 +272,7 @@ runs:
                 if [ "$source_builds" = true ]; then
                   uv sync # NOSONAR: source builds opted in via .github/ci-allow-source-builds
                 else
-                  uv sync --no-build # NOSONAR: unlocked install opted in via .github/ci-allow-unlocked-pyproject
+                  uv sync --no-build --no-install-project --no-install-workspace # NOSONAR: unlocked install opted in via .github/ci-allow-unlocked-pyproject
                 fi
               elif [ -f pyproject.toml ]; then
                 echo "::notice::$dir: pyproject.toml without uv.lock or requirements files; no dependencies installed"
