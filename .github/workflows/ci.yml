@@ -262,7 +262,7 @@ jobs:
                 if [ "$source_builds" = true ]; then
                   uv sync # NOSONAR: source builds opted in via .github/ci-allow-source-builds
                 else
-                  uv sync --no-build
+                  uv sync --no-build # NOSONAR: unlocked install opted in via .github/ci-allow-unlocked-pyproject
                 fi
               elif [ -f pyproject.toml ]; then
                 echo "::notice::$dir: pyproject.toml without uv.lock or requirements files; no dependencies installed"
