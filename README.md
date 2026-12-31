@@ -34,12 +34,6 @@ DevArts Lab project. Agent conventions: [AGENTS.md](AGENTS.md).
 - `v1` promotes only after the canary bake: one green end-to-end cycle per canary repo or 7 days clean.
 - Rollback: repoint `v1` to the previous sha; no per-repo PRs needed.
 
-## Contents
-
-- [Support](#support)
-- [License](#license)
-- [Credits](#credits)
-
 ## Support
 
 [Open an issue](https://github.com/DevArtsLab/tool-pr-automation/issues).
