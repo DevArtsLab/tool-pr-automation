@@ -9,7 +9,7 @@ DevArts Lab project. Agent conventions: [AGENTS.md](AGENTS.md).
 - Hosts the lab PR automation workflows as reusable workflows (`on: workflow_call`).
 - Logic changes land here once; consumer repos hold thin caller stubs only.
 - Caller stubs live in `stubs/`; the seeder installs them into fleet repos.
-- `classify-dep-pr.sh` is fetched by the merge path from this repo, pinned to the caller-pinned ref.
+- `classify-dep-pr.sh` is fetched by the merge path from the repo the caller pinned, resolved via `job.workflow_ref`; no org literal, so the hub ports to any org unchanged.
 
 ## Workflows
 
