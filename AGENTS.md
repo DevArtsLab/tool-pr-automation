@@ -12,6 +12,7 @@ tool-pr-automation - DevArts Lab project. Central reusable workflows for lab PR 
 - `stubs/`: reference caller stubs installed into fleet repos by the seeder; `stub-schema` version comment gates rewrites.
 - `.github/workflows/stub-seeder.yml`: fleet control plane (workflow_dispatch + weekly schedule); installs missing stubs, upgrades stubs on schema bump, replaces legacy full-copy workflows, deletes `fleet-sync.yml` and per-repo `classify-dep-pr.sh`, provisions CODEOWNERS/sentinels, audits shadowing vars; skips ciphertext files.
 - `.github/fleet-exclude.txt`: repos out of seeder scope.
+- `.github/canary-repos.txt`: the canary cohort allowed to pin `@v1-canary`; other repos pinning anything but `@v1` audit as DRIFT.
 
 ## Verification
 

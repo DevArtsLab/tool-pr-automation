@@ -129,6 +129,12 @@ jobs:
             fi
           fi
 
+          canary_repos=""
+          if [ -f .github/canary-repos.txt ]; then
+            canary_repos=$(grep -vE '^[[:space:]]*(#|$)' .github/canary-repos.txt || true)
+          fi
+          is_canary() { grep -qxF "$1" <<< "$canary_repos"; }
+
           for repo in $repos; do
           (
             set -euo pipefail
@@ -165,10 +171,16 @@ jobs:
                     elif [ "$remote_schema" -gt "$want_schema" ]; then
                       echo "WARN  $repo: $dest declares schema $remote_schema > hub $want_schema; left alone"
                     else
-                      want_sha=$(git hash-object "$STUB_DIR/$f")
-                      have_sha=$(gh api "repos/$ORG/$repo/contents/$dest" --jq .sha 2>/dev/null || true)
-                      if [ -n "$have_sha" ] && [ "$have_sha" != "$want_sha" ]; then
+                      norm() { sed -E 's/@v[0-9]+(\.[0-9]+)*(-canary)?/@TAG/g'; }
+                      remote_norm=$(printf '%s' "$FETCHED" | norm)
+                      local_norm=$(norm < "$STUB_DIR/$f")
+                      remote_tag=$(printf '%s' "$FETCHED"                         | grep -oE '@v[0-9]+(\.[0-9]+)*(-canary)?' | head -1)
+                      if [ "$remote_norm" != "$local_norm" ]; then
                         drifted+=("$dest (same schema $want_schema, content differs; not rewritten)")
+                      elif [ "$remote_tag" != "@v1" ] && ! is_canary "$repo"; then
+                        drifted+=("$dest (pinned $remote_tag but repo is not in canary-repos.txt)")
+                      elif [ "$remote_tag" = "@v1" ] && is_canary "$repo"; then
+                        drifted+=("$dest (canary repo pinned $remote_tag instead of @v1-canary)")
                       fi
                     fi
                     ;;
