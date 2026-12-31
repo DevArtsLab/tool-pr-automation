@@ -40,7 +40,10 @@ jobs:
           HUB_REF: ${{ job.workflow_ref }}
         run: |
           ref="${HUB_REF##*@}"
-          [ -n "$ref" ] || ref=main
+          if [ -z "$ref" ]; then
+            echo "job.workflow_ref carried no ref; refusing to fetch from an unpinned ref"
+            exit 1
+          fi
           encoded_ref=$(jq -rn --arg v "$ref" '$v | @uri')
           metadata=$(gh api "repos/DevArtsLab/tool-pr-automation/contents/.github/scripts/classify-dep-pr.sh?ref=$encoded_ref")
           type=$(printf '%s' "$metadata" | jq -r .type)
@@ -294,7 +297,10 @@ jobs:
           HUB_REF: ${{ job.workflow_ref }}
         run: |
           ref="${HUB_REF##*@}"
-          [ -n "$ref" ] || ref=main
+          if [ -z "$ref" ]; then
+            echo "job.workflow_ref carried no ref; refusing to fetch from an unpinned ref"
+            exit 1
+          fi
           encoded_ref=$(jq -rn --arg v "$ref" '$v | @uri')
           metadata=$(gh api "repos/DevArtsLab/tool-pr-automation/contents/.github/scripts/classify-dep-pr.sh?ref=$encoded_ref")
           type=$(printf '%s' "$metadata" | jq -r .type)

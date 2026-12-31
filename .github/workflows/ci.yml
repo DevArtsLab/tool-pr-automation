@@ -256,6 +256,14 @@ jobs:
                   [ -f "$req" ] || continue
                   uv pip install -r "$req" --python .venv $binflag
                 done
+              elif [ -f pyproject.toml ] && grep -Eq '^[[:space:]]*\[[[:space:]]*project[[:space:]]*\]' pyproject.toml \
+                  && [ "$unlocked" = true ]; then
+                echo "::notice::$dir: installing unlocked pyproject.toml deps via .github/ci-allow-unlocked-pyproject"
+                if [ "$source_builds" = true ]; then
+                  uv sync # NOSONAR: source builds opted in via .github/ci-allow-source-builds
+                else
+                  uv sync --no-build
+                fi
               elif [ -f pyproject.toml ]; then
                 echo "::notice::$dir: pyproject.toml without uv.lock or requirements files; no dependencies installed"
               fi
