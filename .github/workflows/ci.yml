@@ -162,6 +162,12 @@ jobs:
             echo "::group::$dir"
             (
               cd "$dir"
+              yarn_lockflag=--frozen-lockfile
+              yarn_noscripts=--ignore-scripts
+              case "$(yarn --version 2>/dev/null || echo 1)" in
+                ''|0.*|1.*) ;;
+                *) yarn_lockflag=--immutable; yarn_noscripts=--mode=skip-build ;;
+              esac
               allow_dir=$allow_scripts
               if [ "$allow_dir" = false ] && [ -f .github/ci-allow-install-scripts ]; then allow_dir=true; fi
               if [ "$allow_dir" = true ]; then
@@ -171,7 +177,7 @@ jobs:
                 elif [ -f package-lock.json ]; then
                   npm ci # NOSONAR: lifecycle scripts opted in via .github/ci-allow-install-scripts
                 elif [ -f yarn.lock ]; then
-                  yarn install --frozen-lockfile # NOSONAR: lifecycle scripts opted in via .github/ci-allow-install-scripts
+                  yarn install $yarn_lockflag # NOSONAR: lifecycle scripts opted in via .github/ci-allow-install-scripts
                 else
                   echo "::error::$dir: package.json without a lockfile; commit pnpm-lock.yaml, package-lock.json, or yarn.lock"
                   exit 1
@@ -183,7 +189,7 @@ jobs:
                 elif [ -f package-lock.json ]; then
                   npm ci --ignore-scripts
                 elif [ -f yarn.lock ]; then
-                  yarn install --frozen-lockfile --ignore-scripts
+                  yarn install $yarn_lockflag $yarn_noscripts
                 else
                   echo "::error::$dir: package.json without a lockfile; commit pnpm-lock.yaml, package-lock.json, or yarn.lock"
                   exit 1
