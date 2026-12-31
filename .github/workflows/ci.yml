@@ -6,11 +6,12 @@ on:
       LAB_AUTOMATION_PRIVATE_KEY:
         required: false
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   test:
+    permissions:
+      contents: read
     if: >-
       (github.event_name != 'push' || github.ref_name == github.event.repository.default_branch) &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -61,12 +62,20 @@ jobs:
 
       - name: Node ecosystem
         if: steps.detect.outputs.node == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         shell: bash
         run: |
           set -euo pipefail
+          DEFAULT_BRANCH="${DEFAULT_BRANCH:-$(gh api "repos/$REPO" --jq .default_branch)}"
+          default_has() {
+            gh api "repos/$REPO/contents/${1#./}?ref=$DEFAULT_BRANCH" >/dev/null 2>&1
+          }
           corepack enable
           allow_scripts=false
-          if [ -f .github/ci-allow-install-scripts ]; then allow_scripts=true; fi
+          if default_has .github/ci-allow-install-scripts; then allow_scripts=true; fi
 
           lockfile_runner() {
             local d="$1"
@@ -143,14 +152,16 @@ jobs:
                 globs=$(workspace_globs "$parent")
                 if [ -n "$globs" ]; then
                   rel=${dir#"$parent"/}
+                  covered=0
+                  excluded=0
                   while IFS= read -r g; do
                     [ -n "$g" ] || continue
-                    if match_glob "$rel" "$g"; then
-                      covered=1
-                      break
-                    fi
+                    case "$g" in
+                      '!'*) if match_glob "$rel" "${g#!}"; then excluded=1; fi ;;
+                      *) if match_glob "$rel" "$g"; then covered=1; fi ;;
+                    esac
                   done <<< "$globs"
-                  if [ "$covered" = 1 ]; then break; fi
+                  if [ "$covered" = 1 ] && [ "$excluded" = 0 ]; then break; fi
                 fi
               done
             fi
@@ -169,7 +180,7 @@ jobs:
                 *) yarn_lockflag=--immutable; yarn_noscripts=--mode=skip-build ;;
               esac
               allow_dir=$allow_scripts
-              if [ "$allow_dir" = false ] && [ -f .github/ci-allow-install-scripts ]; then allow_dir=true; fi
+              if [ "$allow_dir" = false ] && default_has "$dir/.github/ci-allow-install-scripts"; then allow_dir=true; fi
               if [ "$allow_dir" = true ]; then
                 echo "::notice::$dir: dependency lifecycle scripts enabled by .github/ci-allow-install-scripts"
                 if [ -f pnpm-lock.yaml ]; then
@@ -218,23 +229,31 @@ jobs:
 
       - name: Python ecosystem
         if: steps.detect.outputs.python == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         shell: bash
         run: |
           set -euo pipefail
           pip install --only-binary=:all: 'uv==0.14.0'
+          DEFAULT_BRANCH="${DEFAULT_BRANCH:-$(gh api "repos/$REPO" --jq .default_branch)}"
+          default_has() {
+            gh api "repos/$REPO/contents/${1#./}?ref=$DEFAULT_BRANCH" >/dev/null 2>&1
+          }
           allow_unlocked_pyproject=false
-          if [ -f .github/ci-allow-unlocked-pyproject ]; then allow_unlocked_pyproject=true; fi
+          if default_has .github/ci-allow-unlocked-pyproject; then allow_unlocked_pyproject=true; fi
           allow_source_builds=false
-          if [ -f .github/ci-allow-source-builds ]; then allow_source_builds=true; fi
+          if default_has .github/ci-allow-source-builds; then allow_source_builds=true; fi
           while IFS= read -r dir; do
             [ -n "$dir" ] || dir=.
             echo "::group::$dir"
             (
               cd "$dir"
               unlocked=$allow_unlocked_pyproject
-              if [ "$unlocked" = false ] && [ -f .github/ci-allow-unlocked-pyproject ]; then unlocked=true; fi
+              if [ "$unlocked" = false ] && default_has "$dir/.github/ci-allow-unlocked-pyproject"; then unlocked=true; fi
               source_builds=false
-              if [ "$allow_source_builds" = true ] || [ -f .github/ci-allow-source-builds ]; then
+              if [ "$allow_source_builds" = true ] || default_has "$dir/.github/ci-allow-source-builds"; then
                 source_builds=true
                 echo "::notice::$dir: source builds allowed by .github/ci-allow-source-builds"
               fi
@@ -244,7 +263,7 @@ jobs:
                 if [ "$source_builds" = true ]; then
                   uv sync --locked # NOSONAR: source builds opted in via .github/ci-allow-source-builds
                 else
-                  uv sync --locked --no-build
+                  uv sync --locked --no-build --no-install-project --no-install-workspace
                 fi
               elif [ -f pyproject.toml ] && grep -Eq '^[[:space:]]*\[[[:space:]]*project[[:space:]]*\]' pyproject.toml \
                   && [ "$unlocked" = false ]; then
@@ -262,7 +281,7 @@ jobs:
                 if [ "$source_builds" = true ]; then
                   uv sync # NOSONAR: source builds opted in via .github/ci-allow-source-builds
                 else
-                  uv sync --no-build # NOSONAR: unlocked install opted in via .github/ci-allow-unlocked-pyproject
+                  uv sync --no-build --no-install-project --no-install-workspace # NOSONAR: unlocked install opted in via .github/ci-allow-unlocked-pyproject
                 fi
               elif [ -f pyproject.toml ]; then
                 echo "::notice::$dir: pyproject.toml without uv.lock or requirements files; no dependencies installed"
@@ -274,9 +293,11 @@ jobs:
                 ignore_args=""
                 while IFS= read -r nested; do
                   nd=$(dirname "$nested")
+                  case "$nd" in */requirements) nd=$(dirname "$nd") ;; esac
                   [ "$nd" = "." ] || ignore_args="$ignore_args --ignore=$nd"
                 done < <(find . \( -name .venv -o -name node_modules \) -prune \
-                    -o \( -name pyproject.toml -o -name 'requirements*.txt' \) -print)
+                    -o \( -name pyproject.toml -o -name 'requirements*.txt' \
+                    -o -path '*/requirements/*.txt' \) -print)
                 rc=0
                 .venv/bin/python -m pytest -x -q $ignore_args || rc=$?
                 if [ "$rc" -eq 5 ]; then
@@ -300,7 +321,8 @@ jobs:
                     d=${f%/*}
                     while [ "$d" != "." ]; do
                       if [ -f "$d/pyproject.toml" ] \
-                          || compgen -G "$d/requirements*.txt" >/dev/null; then
+                          || compgen -G "$d/requirements*.txt" >/dev/null \
+                          || compgen -G "$d/requirements/*.txt" >/dev/null; then
                         break
                       fi
                       d=${d%/*}
@@ -311,10 +333,15 @@ jobs:
 
       - name: No code ecosystem
         if: steps.detect.outputs.node == 'false' && steps.detect.outputs.python == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         shell: bash
         run: |
           set -euo pipefail
-          if [ -f .github/ci-allow-no-ecosystem ]; then
+          DEFAULT_BRANCH="${DEFAULT_BRANCH:-$(gh api "repos/$REPO" --jq .default_branch)}"
+          if gh api "repos/$REPO/contents/.github/ci-allow-no-ecosystem?ref=$DEFAULT_BRANCH" >/dev/null 2>&1; then
             echo "explicitly allowlisted; nothing to build"
           else
             echo "::error::no supported manifest or test suite found; for docs/config repos add an empty .github/ci-allow-no-ecosystem file"

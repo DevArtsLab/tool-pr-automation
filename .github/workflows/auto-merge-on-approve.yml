@@ -417,7 +417,7 @@ jobs:
           esac
           delete_branch=()
           case "$head_branch" in
-            "$DEFAULT_BRANCH"|dev|stage|staging|production|gh-pages|release/*)
+            "$DEFAULT_BRANCH"|main|master|develop|dev|stage|staging|production|gh-pages|release/*)
               echo "keeping long-lived branch $head_branch"
               ;;
             *) delete_branch=(--delete-branch) ;;

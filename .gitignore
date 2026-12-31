@@ -7,9 +7,16 @@
 # secrets / env
 .env
 .env.*
+*.env*
 !.env.example
+!*.env.example
 .dev.vars
 .dev.vars.*
 !.dev.vars.example
 *.pem
 *.key
+
+# python
+__pycache__/
+*.pyc
+.venv/
