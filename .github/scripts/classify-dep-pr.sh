@@ -6,8 +6,10 @@
 # dependabot.yml counts as a dep manifest for bot PRs; .github/workflows/ files count
 # only on renovate/* or dependabot/* branches, so unlabeled action bumps still hit the
 # hold; fleet-sync/* rollout branches are exempt because the lab app ships workflow PRs
-# that must not dependency-hold. A manifest diff whose every changed line is a bare
-# `version` field is a self-version bump (release branch), not a dependency update.
+# that must not dependency-hold. A manifest diff whose every changed line is the
+# package's own `version` field is a self-version bump (release branch), not a
+# dependency update; nested version keys (TOML dep tables, hosted pubspec deps) and
+# workflow action bumps keep the hold.
 set -euo pipefail
 
 dep_pr=0
@@ -37,11 +39,52 @@ if [[ "$dep_pr" = 0 ]]; then
 fi
 
 # Self-version-bump exemption: release PRs touch manifests only to raise the
-# package's own `version` field. Every +/- line inside dep-manifest files must
-# be a bare version assignment; a single non-version line (a real dependency
-# spec change) keeps the hold. Missing patches or labeled dep PRs stay held.
+# package's own `version` field. Every +/- line inside dep-manifest and bot
+# workflow files must be an own-version assignment; a single other line (a real
+# dependency spec or action bump) keeps the hold. For TOML the version line must
+# sit inside a package section, since [dependencies.x] tables also carry
+# `version` keys; for YAML it must sit at column 0, since a nested `version:`
+# marks a hosted dependency. Missing patches or labeled dep PRs stay held.
 root_manifest_re='(^|/)(pyproject\.toml|package\.json|Cargo\.toml|pubspec\.yaml)$'
 version_line_re='^[+-][[:space:]]*"?(version)"?[[:space:]]*[:=][[:space:]]*"?[^,}]+"?,?[[:space:]]*$'
+toml_own_section_re='^\[(package|project|tool\.poetry|workspace\.package)\]$'
+yaml_own_version_re='^[+-]"?version"?[[:space:]]*:'
+pv_saw_change=0
+patch_own_version_only() {
+  local file=$1 patch=$2 line hdr section rest is_toml=0 is_yaml=0
+  pv_saw_change=0
+  case "$file" in
+    *.toml) is_toml=1 ;;
+    *.yaml|*.yml) is_yaml=1 ;;
+  esac
+  while IFS= read -r line; do
+    case "$line" in
+      @@*)
+        if [[ "$is_toml" = 1 ]]; then
+          hdr=${line##*@@}
+          section=''
+          [[ "$hdr" =~ \[[^]]+\] ]] && section=${BASH_REMATCH[0]}
+        fi ;;
+      '+++ '*|'--- '*) ;;
+      [+-]*)
+        rest=${line:1}
+        [[ "$rest" =~ ^[[:space:]]*$ ]] && continue
+        pv_saw_change=1
+        if [[ "$is_toml" = 1 ]]; then
+          grep -qE "$version_line_re" <<< "$line" \
+            && [[ "$section" =~ $toml_own_section_re ]] || return 1
+        elif [[ "$is_yaml" = 1 ]]; then
+          [[ "$line" =~ $yaml_own_version_re ]] || return 1
+        else
+          grep -qE "$version_line_re" <<< "$line" || return 1
+        fi ;;
+      *)
+        [[ "$is_toml" = 1 && "$line" =~ ^[[:space:]]*(\[[^]]+\]) ]] \
+          && section=${BASH_REMATCH[1]} ;;
+    esac
+  done <<< "$patch"
+  return 0
+}
 if ! grep -qix 'dependencies' <<< "$LABELS" \
     && grep -qE "$root_manifest_re" <<< "$FILES" \
     && files_json=$(gh api "repos/$REPO/pulls/$PR/files" --paginate \
@@ -50,15 +93,15 @@ if ! grep -qix 'dependencies' <<< "$LABELS" \
   own_version_only=1
   saw_root_version=0
   while IFS= read -r f; do
-    grep -qE "$dep_manifest_re" <<< "$f" || continue
+    grep -qE "($dep_manifest_re|$bot_manifest_re)" <<< "$f" || continue
     patch=$(printf '%s' "$files_json" | jq -r --arg f "$f" \
       '.[] | select(.filename == $f) | .patch')
     if [[ -z "$patch" ]]; then own_version_only=0; break; fi
-    changed=$(grep -E '^[+-]' <<< "$patch" \
-      | grep -vE '^(\+\+\+|---)' | grep -vE '^[+-][[:space:]]*$' || true)
-    non_version=$(grep -vE "$version_line_re" <<< "$changed" || true)
-    if [[ -n "$non_version" ]]; then own_version_only=0; break; fi
-    if [[ -n "$changed" ]] && grep -qE "$root_manifest_re" <<< "$f"; then
+    if ! patch_own_version_only "$f" "$patch"; then
+      own_version_only=0
+      break
+    fi
+    if [[ "$pv_saw_change" = 1 ]] && grep -qE "$root_manifest_re" <<< "$f"; then
       saw_root_version=1
     fi
   done <<< "$FILES"
