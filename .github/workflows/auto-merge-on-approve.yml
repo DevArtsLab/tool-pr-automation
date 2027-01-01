@@ -469,7 +469,7 @@ jobs:
               exit 0
             fi
             new_issues=$(printf '%s' "$sonar_run" | jq -r '.output.summary // ""' \
-              | grep -oE '\[[0-9]+ New issues?\]' | grep -oE '[0-9]+' | head -1)
+              | grep -oE '\[[0-9]+ New issues?\]' | grep -oE '[0-9]+' | head -1 || true)
             if [ -z "$new_issues" ]; then
               echo "SonarCloud summary carries no new-issue count; refusing merge"
               exit 0
