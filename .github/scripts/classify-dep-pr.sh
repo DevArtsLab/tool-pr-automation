@@ -6,7 +6,8 @@
 # dependabot.yml counts as a dep manifest for bot PRs; .github/workflows/ files count
 # only on renovate/* or dependabot/* branches, so unlabeled action bumps still hit the
 # hold; fleet-sync/* rollout branches are exempt because the lab app ships workflow PRs
-# that must not dependency-hold.
+# that must not dependency-hold. A manifest diff whose every changed line is a bare
+# `version` field is a self-version bump (release branch), not a dependency update.
 set -euo pipefail
 
 dep_pr=0
@@ -33,6 +34,38 @@ fi
 if [[ "$dep_pr" = 0 ]]; then
   echo not-dep
   exit 0
+fi
+
+# Self-version-bump exemption: release PRs touch manifests only to raise the
+# package's own `version` field. Every +/- line inside dep-manifest files must
+# be a bare version assignment; a single non-version line (a real dependency
+# spec change) keeps the hold. Missing patches or labeled dep PRs stay held.
+root_manifest_re='(^|/)(pyproject\.toml|package\.json|Cargo\.toml|pubspec\.yaml)$'
+version_line_re='^[+-][[:space:]]*"?(version)"?[[:space:]]*[:=][[:space:]]*"?[^,}]+"?,?[[:space:]]*$'
+if ! grep -qix 'dependencies' <<< "$LABELS" \
+    && grep -qE "$root_manifest_re" <<< "$FILES" \
+    && files_json=$(gh api "repos/$REPO/pulls/$PR/files" --paginate \
+        --jq '[.[] | {filename, patch: (.patch // "")}]' 2>/dev/null | jq -s add) \
+    && [[ -n "$files_json" && "$files_json" != "null" ]]; then
+  own_version_only=1
+  saw_root_version=0
+  while IFS= read -r f; do
+    grep -qE "$dep_manifest_re" <<< "$f" || continue
+    patch=$(printf '%s' "$files_json" | jq -r --arg f "$f" \
+      '.[] | select(.filename == $f) | .patch')
+    if [[ -z "$patch" ]]; then own_version_only=0; break; fi
+    changed=$(grep -E '^[+-]' <<< "$patch" \
+      | grep -vE '^(\+\+\+|---)' | grep -vE '^[+-][[:space:]]*$' || true)
+    non_version=$(grep -vE "$version_line_re" <<< "$changed" || true)
+    if [[ -n "$non_version" ]]; then own_version_only=0; break; fi
+    if [[ -n "$changed" ]] && grep -qE "$root_manifest_re" <<< "$f"; then
+      saw_root_version=1
+    fi
+  done <<< "$FILES"
+  if [[ "$own_version_only" = 1 && "$saw_root_version" = 1 ]]; then
+    echo not-dep
+    exit 0
+  fi
 fi
 
 if grep -qiE '(^|[^a-z])major([^a-z]|$)' <<< "$LABELS" \
