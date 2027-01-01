@@ -478,10 +478,11 @@ jobs:
               fi
 
               for d in ${deletions[@]+"${deletions[@]}"}; do
-                file_sha=$(gh api "repos/$ORG/$repo/contents/$d?ref=$branch" --jq .sha)
+                enc_d=$(jq -rn --arg v "$d" '$v | @uri')
+                file_sha=$(gh api "repos/$ORG/$repo/contents/$enc_d?ref=$branch" --jq .sha)
                 msg="stub-seeder: remove $d (moved to hub)"
                 case "$d" in *allow-*) msg="stub-seeder: remove stale sentinel $d" ;; esac
-                gh api -X DELETE "repos/$ORG/$repo/contents/$d" \
+                gh api -X DELETE "repos/$ORG/$repo/contents/$enc_d" \
                   -f message="$msg" \
                   -f branch="$branch" \
                   -f "sha=$file_sha" >/dev/null
@@ -505,11 +506,12 @@ jobs:
                   fi
                 fi
                 sha_arg=()
+                enc_dest=$(jq -rn --arg v "$dest" '$v | @uri')
                 if [ "$verb" = update ]; then
-                  file_sha=$(gh api "repos/$ORG/$repo/contents/$dest?ref=$branch" --jq .sha)
+                  file_sha=$(gh api "repos/$ORG/$repo/contents/$enc_dest?ref=$branch" --jq .sha)
                   sha_arg=(-f "sha=$file_sha")
                 fi
-                gh api -X PUT "repos/$ORG/$repo/contents/$dest" \
+                gh api -X PUT "repos/$ORG/$repo/contents/$enc_dest" \
                   -f message="stub-seeder: $verb $dest" \
                   -f branch="$branch" \
                   -f content="$content" \
@@ -517,10 +519,11 @@ jobs:
               done
 
               for p in ${codeowners_patch[@]+"${codeowners_patch[@]}"}; do
-                file_sha=$(gh api "repos/$ORG/$repo/contents/$p?ref=$branch" --jq .sha)
+                enc_p=$(jq -rn --arg v "$p" '$v | @uri')
+                file_sha=$(gh api "repos/$ORG/$repo/contents/$enc_p?ref=$branch" --jq .sha)
                 content=$(printf '%s\n**/.github/*allow-* @%s\n' \
                   "$codeowners_body" "${OWNER:?set FLEET_OWNER repo variable}" | base64)
-                gh api -X PUT "repos/$ORG/$repo/contents/$p" \
+                gh api -X PUT "repos/$ORG/$repo/contents/$enc_p" \
                   -f message="stub-seeder: update $p" \
                   -f branch="$branch" \
                   -f content="$content" \

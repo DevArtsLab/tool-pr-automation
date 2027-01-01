@@ -19,7 +19,7 @@ for pair in \
   stub=${pair##*:}
   git diff --quiet "$base_ref"...HEAD -- "$hub_file" 2>/dev/null && continue
   if git diff "$base_ref"...HEAD -- "$stub" \
-      | grep -qE '^[+-][[:space:]]*#[[:space:]]*stub-schema:'; then
+      | grep -qE '^\+[[:space:]]*#[[:space:]]*stub-schema:'; then
     echo "PASS  $hub_file changed; $stub schema bumped"
   else
     echo "ERROR $hub_file changed but $stub carries no '# stub-schema:' bump in this range"
