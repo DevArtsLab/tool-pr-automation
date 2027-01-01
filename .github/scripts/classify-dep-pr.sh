@@ -44,10 +44,14 @@ fi
 # dependency spec or action bump) keeps the hold. TOML `version` lines count as
 # own only inside a package section, resolved against the file's head-ref
 # content since dependency tables also carry `version` keys; a `[[package]]`
-# lockfile entry counts as own only when it has no `source` field (local/root
-# crates), since registry and git entries are real dependencies. For YAML the
-# version line must sit at column 0, since a nested `version:` marks a hosted
-# dependency. Missing patches or labeled dep PRs stay held.
+# lockfile entry counts as own only when its source is local or absent
+# (root crates, workspace members, path deps), since registry, git, url and
+# direct sources are real dependencies. For JSON the `version` key must sit at
+# top level or in the lockfile's `packages.""` root entry, since nested keys
+# (overrides, feature options, deps literally named "version") are dependency
+# fields. For YAML the version line must sit at column 0, since a nested
+# `version:` marks a hosted dependency. Missing patches or labeled dep PRs
+# stay held.
 root_manifest_re='(^|/)(pyproject\.toml|package\.json|Cargo\.toml|pubspec\.yaml)$'
 version_line_re='^[+-][[:space:]]*"?(version)"?[[:space:]]*[:=][[:space:]]*"?[^,}]+"?,?[[:space:]]*$'
 yaml_own_version_re='^[+-]"?version"?[[:space:]]*:'
@@ -66,23 +70,65 @@ yaml_file() {
     *) return 1 ;;
   esac
 }
-# Returns 0 when the line at 1-based position $2 in file content $1 sits inside
-# a package-own TOML section: [package]/[project]/[tool.poetry]/
-# [workspace.package], or a source-less [[package]] lockfile entry.
+# Returns 0 when the line at 1-based position $3 in file $1 with head content
+# $2 sits inside a package-own TOML section: [package]/[project]/[tool.poetry]/
+# [workspace.package], or a [[package]] lockfile entry whose source is local
+# (absent, or path/directory/editable/virtual/workspace/file). poetry.lock
+# entries are always dependencies. Section resolution skips lines inside
+# TOML multiline strings, whose contents may lead with '['.
 toml_own_version_at() {
-  printf '%s\n' "$1" | awk -v n="$2" '
-    { lines[NR] = $0; last = NR }
-    NR <= n && /^[[:space:]]*\[/ { hdr = $0; hln = NR }
+  printf '%s\n' "$2" | awk -v n="$3" -v file="$1" '
+    BEGIN { ap = sprintf("%c", 39); lit3 = ap ap ap }
+    {
+      lines[NR] = $0; last = NR
+      if (!in_str && NR <= n && $0 ~ /^[[:space:]]*\[/) { hdr = $0; hln = NR }
+      q3 = gsub(/"""/, "&"); q1 = gsub(lit3, "&")
+      if (q3 % 2 || q1 % 2) in_str = !in_str
+      strline[NR] = (in_str || q3 || q1) ? 1 : 0
+    }
     END {
       gsub(/[[:space:]]/, "", hdr)
       if (hdr ~ /^\[(package|project|tool\.poetry|workspace\.package)\]$/) exit 0
-      if (hdr != "[[package]]") exit 1
+      if (hdr != "[[package]]" || file ~ /(^|\/)poetry\.lock$/) exit 1
       for (i = hln + 1; i <= last; i++) {
-        if (lines[i] ~ /^[[:space:]]*\[/) break
-        if (lines[i] ~ /^[[:space:]]*source[[:space:]]*=.*(registry|git|url)/) exit 1
+        if (strline[i]) continue
+        l = lines[i]; gsub(/[[:space:]]/, "", l)
+        if (l ~ /^\[\[/) {
+          if (l ~ /^\[\[package\./) { srcsub = 0; continue }
+          break
+        }
+        if (l ~ /^\[/) {
+          if (l ~ /^\[package\.source\]$/) { saw_srcsub = 1; srcsub = 1 }
+          else srcsub = 0
+          continue
+        }
+        if (srcsub) {
+          if (l ~ /^type=/) {
+            if (l ~ /"(file|directory)"/) src_local = 1; else exit 1
+          }
+          continue
+        }
+        if (l ~ /^source=/) {
+          if (l ~ /(registry|git|url|direct)=/ \
+              || l ~ /(registry|sparse|git)\+/ \
+              || l ~ /type="(git|url|legacy|hg|svn)"/) exit 1
+          if (l !~ /(path|directory|editable|virtual|workspace)=/ \
+              && l !~ /type="(file|directory)"/) exit 1
+        }
       }
+      if (saw_srcsub && !src_local) exit 1
       exit 0
     }'
+}
+# Returns 0 when every `version` scalar in JSON head content $1 is a top-level
+# key or a lockfile's `packages.""` root entry; deeper keys (vcpkg overrides,
+# devcontainer feature options, a dep literally named "version") describe
+# dependencies.
+json_own_version() {
+  [[ -n "$1" ]] || return 1
+  jq -e 'all(paths(scalars) | select(.[-1] == "version");
+             . == ["version"] or . == ["packages", "", "version"])' \
+    <<< "$1" >/dev/null 2>&1
 }
 pv_saw_change=0
 patch_own_version_only() {
@@ -102,13 +148,12 @@ patch_own_version_only() {
         [[ "$line" == +* ]] && new_ln=$((new_ln + 1))
         if [[ "$is_toml" = 1 ]]; then
           grep -qE "$version_line_re" <<< "$line" \
-            && toml_own_version_at "$content" "$new_ln" || return 1
+            && toml_own_version_at "$file" "$content" "$new_ln" || return 1
         elif [[ "$is_yaml" = 1 ]]; then
           [[ "$line" =~ $yaml_own_version_re ]] || return 1
         elif [[ "$file" == *.json ]]; then
-          # JSON manifests: "version" keys name the package, dep constraints
-          # use name->range entries that fail version_line_re anyway.
-          grep -qE "$version_line_re" <<< "$line" || return 1
+          grep -qE "$version_line_re" <<< "$line" \
+            && json_own_version "$content" || return 1
         else
           # Other formats (Terraform version =, gemspec, Gradle) use
           # `version` for dependency constraints; keep the hold.
@@ -133,7 +178,7 @@ if ! grep -qix 'dependencies' <<< "$LABELS" \
       '.[] | select(.filename == $f) | .patch')
     if [[ -z "$patch" ]]; then own_version_only=0; break; fi
     content=''
-    if toml_file "$f" \
+    if { toml_file "$f" || [[ "$f" == *.json ]]; } \
         && grep -qE '^[+-][[:space:]]*"?version"?[[:space:]]*[:=]' <<< "$patch"; then
       contents_url=$(printf '%s' "$files_json" | jq -r --arg f "$f" \
         '.[] | select(.filename == $f) | .contents_url // ""')
