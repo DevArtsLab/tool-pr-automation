@@ -26,7 +26,8 @@ for repo in $repos; do
     echo "WARN  $repo: tree truncated; sentinel audit skipped"
     continue
   fi
-  tree=$(printf '%s' "$tree_json" | jq -r '.tree[].path')
+  tree=$(printf '%s' "$tree_json" | jq -r '.tree[].path' \
+    | grep -vE '(^|/)(node_modules|\.venv)/' || true)
   [ -n "$tree" ] || { echo "WARN  $repo: tree unreadable"; continue; }
 
   sentinels=$(printf '%s\n' "$tree" | grep -E '(^|/)\.github/[^/{}%]*allow-' || true)
@@ -67,18 +68,29 @@ for repo in $repos; do
             || echo "STALE   $repo: $p (every pyproject dir has uv.lock or its own sentinel)"
         elif printf '%s\n' "$tree" | grep -qx "$dir/uv.lock"; then
           echo "STALE   $repo: $p ($dir/uv.lock exists)"
-        elif ! printf '%s\n' "$tree" | grep -qE "(^|/)pyproject\.toml$"; then
-          echo "STALE   $repo: $p (no pyproject.toml)"
+        elif ! printf '%s\n' "$tree" | grep -qx "$dir/pyproject.toml"; then
+          echo "STALE   $repo: $p (no $dir/pyproject.toml)"
         fi
         ;;
       ci-allow-install-scripts)
-        if ! printf '%s\n' "$tree" | grep -qE '(^|/)package\.json$'; then
-          echo "STALE   $repo: $p (no package.json)"
+        if [ "$dir" = "." ]; then
+          if ! printf '%s\n' "$tree" | grep -qE '(^|/)package\.json$'; then
+            echo "STALE   $repo: $p (no package.json)"
+          fi
+        elif ! printf '%s\n' "$tree" | grep -qx "$dir/package.json"; then
+          echo "STALE   $repo: $p (no $dir/package.json)"
         fi
         ;;
       ci-allow-source-builds)
-        if ! printf '%s\n' "$tree" | grep -qE '(^|/)(pyproject\.toml|requirements[^/]*\.txt|requirements/[^/]*\.txt)$'; then
-          echo "STALE   $repo: $p (no pyproject.toml or requirements files)"
+        if [ "$dir" = "." ]; then
+          if ! printf '%s\n' "$tree" | grep -qE '(^|/)(pyproject\.toml|requirements[^/]*\.txt|requirements/[^/]*\.txt)$'; then
+            echo "STALE   $repo: $p (no pyproject.toml or requirements files)"
+          fi
+        else
+          dir_re=$(printf '%s' "$dir" | sed 's/[^a-zA-Z0-9_/]/\\&/g')
+          if ! printf '%s\n' "$tree" | grep -qE "^$dir_re/(pyproject\.toml|requirements[^/]*\.txt|requirements/[^/]*\.txt)$"; then
+            echo "STALE   $repo: $p (no $dir pyproject.toml or requirements files)"
+          fi
         fi
         ;;
     esac

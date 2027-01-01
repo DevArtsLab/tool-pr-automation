@@ -13,6 +13,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      checks: read
     if: >-
       (vars.TRUSTED_APPROVERS != '' || vars.REQUIRED_APPROVING_REVIEW_COUNT == '0') &&
       (
@@ -77,6 +78,7 @@ jobs:
           private-key: ${{ secrets.LAB_AUTOMATION_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
+          permission-checks: read
 
       - name: Resolve approved PR
         id: approved
@@ -282,7 +284,7 @@ jobs:
             fi
             sonar_run=$(printf '%s' "$check_runs" | jq -s \
               '[.[].check_runs[] | select(.name == "SonarCloud Code Analysis")]
-               | sort_by(.completed_at) | last // empty')
+               | sort_by(.id) | last // empty')
             if [ -n "$sonar_run" ]; then
               sonar_status=$(printf '%s' "$sonar_run" | jq -r .status)
               if [ "$sonar_status" != "completed" ]; then
@@ -290,8 +292,12 @@ jobs:
                 continue
               fi
               new_issues=$(printf '%s' "$sonar_run" | jq -r '.output.summary // ""' \
-                | grep -oE '\[[0-9]+ New issues\]' | grep -oE '[0-9]+' | head -1)
-              if [ "${new_issues:-0}" -gt 0 ]; then
+                | grep -oE '\[[0-9]+ New issues?\]' | grep -oE '[0-9]+' | head -1)
+              if [ -z "$new_issues" ]; then
+                echo "PR #$pr: SonarCloud summary carries no new-issue count; holding"
+                continue
+              fi
+              if [ "$new_issues" -gt 0 ]; then
                 echo "PR #$pr: SonarCloud reports $new_issues new issue(s); holding merge until zero"
                 continue
               fi
@@ -306,6 +312,7 @@ jobs:
   merge:
     permissions:
       contents: read
+      checks: read
     needs: resolve
     if: needs.resolve.outputs.prs != '' && needs.resolve.outputs.prs != '[]'
     strategy:
@@ -360,6 +367,7 @@ jobs:
           private-key: ${{ secrets.LAB_AUTOMATION_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
+          permission-checks: read
 
       - name: Merge approved PR
         env:
@@ -453,7 +461,7 @@ jobs:
           fi
           sonar_run=$(printf '%s' "$check_runs" | jq -s \
             '[.[].check_runs[] | select(.name == "SonarCloud Code Analysis")]
-             | sort_by(.completed_at) | last // empty')
+             | sort_by(.id) | last // empty')
           if [ -n "$sonar_run" ]; then
             sonar_status=$(printf '%s' "$sonar_run" | jq -r .status)
             if [ "$sonar_status" != "completed" ]; then
@@ -461,8 +469,12 @@ jobs:
               exit 0
             fi
             new_issues=$(printf '%s' "$sonar_run" | jq -r '.output.summary // ""' \
-              | grep -oE '\[[0-9]+ New issues\]' | grep -oE '[0-9]+' | head -1)
-            if [ "${new_issues:-0}" -gt 0 ]; then
+              | grep -oE '\[[0-9]+ New issues?\]' | grep -oE '[0-9]+' | head -1)
+            if [ -z "$new_issues" ]; then
+              echo "SonarCloud summary carries no new-issue count; refusing merge"
+              exit 0
+            fi
+            if [ "$new_issues" -gt 0 ]; then
               echo "SonarCloud reports $new_issues new issue(s); refusing merge until zero"
               exit 0
             fi

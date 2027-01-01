@@ -336,15 +336,25 @@ jobs:
                       done < <(printf '%s\n' "$tree_paths" | grep -E '(^|/)pyproject\.toml$')
                       [ "$up_stale" = 0 ] || deletions+=("$sp")
                     elif grep -qx "$sdir/uv.lock" <<< "$tree_paths" \
-                        || ! grep -qE '(^|/)pyproject\.toml$' <<< "$tree_paths"; then
+                        || ! grep -qx "$sdir/pyproject.toml" <<< "$tree_paths"; then
                       deletions+=("$sp")
                     fi ;;
                   ci-allow-install-scripts)
-                    grep -qE '(^|/)package\.json$' <<< "$tree_paths" || deletions+=("$sp") ;;
+                    if [ "$sdir" = "." ]; then
+                      grep -qE '(^|/)package\.json$' <<< "$tree_paths" || deletions+=("$sp")
+                    elif ! grep -qx "$sdir/package.json" <<< "$tree_paths"; then
+                      deletions+=("$sp")
+                    fi ;;
                   ci-allow-source-builds)
-                    grep -qE '(^|/)(pyproject\.toml|requirements[^/]*\.txt|requirements/[^/]*\.txt)$' <<< "$tree_paths" \
-                      || deletions+=("$sp") ;;
-                  *allow-*) deletions+=("$sp") ;;
+                    if [ "$sdir" = "." ]; then
+                      grep -qE '(^|/)(pyproject\.toml|requirements[^/]*\.txt|requirements/[^/]*\.txt)$' <<< "$tree_paths" \
+                        || deletions+=("$sp")
+                    else
+                      sdir_re=$(printf '%s' "$sdir" | sed 's/[^a-zA-Z0-9_/]/\\&/g')
+                      grep -qE "^$sdir_re/(pyproject\.toml|requirements[^/]*\.txt|requirements/[^/]*\.txt)$" <<< "$tree_paths" \
+                        || deletions+=("$sp")
+                    fi ;;
+                  *allow-*) echo "WARN  $repo: $sp is not a known ci-allow-* sentinel; not swept" ;;
                 esac
               done < <(printf '%s\n' "$tree_paths" | grep -E '(^|/)\.github/[^/{}%]*allow-')
               if in_list no-ecosystem "${missing_sentinels[@]}"; then
