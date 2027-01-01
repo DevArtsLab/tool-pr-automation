@@ -79,7 +79,7 @@ toml_own_version_at() {
       if (hdr != "[[package]]") exit 1
       for (i = hln + 1; i <= last; i++) {
         if (lines[i] ~ /^[[:space:]]*\[/) break
-        if (lines[i] ~ /^[[:space:]]*source[[:space:]]*=/) exit 1
+        if (lines[i] ~ /^[[:space:]]*source[[:space:]]*=.*(registry|git|url)/) exit 1
       }
       exit 0
     }'
@@ -105,8 +105,14 @@ patch_own_version_only() {
             && toml_own_version_at "$content" "$new_ln" || return 1
         elif [[ "$is_yaml" = 1 ]]; then
           [[ "$line" =~ $yaml_own_version_re ]] || return 1
-        else
+        elif [[ "$file" == *.json ]]; then
+          # JSON manifests: "version" keys name the package, dep constraints
+          # use name->range entries that fail version_line_re anyway.
           grep -qE "$version_line_re" <<< "$line" || return 1
+        else
+          # Other formats (Terraform version =, gemspec, Gradle) use
+          # `version` for dependency constraints; keep the hold.
+          return 1
         fi ;;
       *)
         new_ln=$((new_ln + 1)) ;;
