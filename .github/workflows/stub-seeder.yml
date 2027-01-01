@@ -318,8 +318,22 @@ jobs:
                     grep -qE '(^|/)(package\.json|pyproject\.toml|requirements[^/]*\.txt|test_[^/]*\.py|[^/]*_test\.py)$' <<< "$tree_paths" \
                       && deletions+=("$sp") ;;
                   ci-allow-unlocked-pyproject)
-                    if [ "$sdir" = "." ]; then slp="uv.lock"; else slp="$sdir/uv.lock"; fi
-                    if grep -qx "$slp" <<< "$tree_paths" \
+                    if [ "$sdir" = "." ]; then
+                      up_stale=1
+                      while IFS= read -r pf; do
+                        [ -n "$pf" ] || continue
+                        pd=$(dirname "$pf")
+                        if [ "$pd" = "." ]; then lp="uv.lock"; else lp="$pd/uv.lock"; fi
+                        grep -qx "$lp" <<< "$tree_paths" && continue
+                        if [ "$pd" != "." ] \
+                            && grep -qx "$pd/.github/ci-allow-unlocked-pyproject" <<< "$tree_paths"; then
+                          continue
+                        fi
+                        up_stale=0
+                        break
+                      done < <(printf '%s\n' "$tree_paths" | grep -E '(^|/)pyproject\.toml$')
+                      [ "$up_stale" = 0 ] || deletions+=("$sp")
+                    elif grep -qx "$sdir/uv.lock" <<< "$tree_paths" \
                         || ! grep -qE '(^|/)pyproject\.toml$' <<< "$tree_paths"; then
                       deletions+=("$sp")
                     fi ;;

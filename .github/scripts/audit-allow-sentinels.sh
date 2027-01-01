@@ -20,7 +20,13 @@ for repo in $repos; do
   [ "$repo" = "$HUB" ] && continue
   def=$(gh api "repos/$ORG/$repo" --jq .default_branch 2>/dev/null || true)
   [ -n "$def" ] || { echo "WARN  $repo: default branch unreadable"; continue; }
-  tree=$(gh api "repos/$ORG/$repo/git/trees/$def?recursive=1" --jq '.tree[].path' 2>/dev/null || true)
+  tree_json=$(gh api "repos/$ORG/$repo/git/trees/$def?recursive=1" 2>/dev/null || true)
+  [ -n "$tree_json" ] || { echo "WARN  $repo: tree unreadable"; continue; }
+  if [ "$(printf '%s' "$tree_json" | jq -r .truncated 2>/dev/null)" = "true" ]; then
+    echo "WARN  $repo: tree truncated; sentinel audit skipped"
+    continue
+  fi
+  tree=$(printf '%s' "$tree_json" | jq -r '.tree[].path')
   [ -n "$tree" ] || { echo "WARN  $repo: tree unreadable"; continue; }
 
   sentinels=$(printf '%s\n' "$tree" | grep -E '(^|/)\.github/[^/{}%]*allow-' || true)
@@ -36,14 +42,29 @@ for repo in $repos; do
     esac
     case "$name" in
       ci-allow-no-ecosystem)
-        if printf '%s\n' "$tree" | grep -qE '(^|/)(package\.json|pyproject\.toml|requirements[^/]*\.txt|test_[^/]*\.py|[^/]*_test\.py|go\.mod|Cargo\.toml|Gemfile|composer\.json|pom\.xml|[^/]*\.gradle(\.kts)?|Pipfile|[^/]*\.csproj|[^/]*\.sln|mix\.exs|deno\.jsonc?|pubspec\.yaml|Package\.swift)$'; then
+        if printf '%s\n' "$tree" | grep -qE '(^|/)(package\.json|pyproject\.toml|requirements[^/]*\.txt|test_[^/]*\.py|[^/]*_test\.py)$'; then
           echo "STALE   $repo: $p (repo has a manifest or test suite)"
         fi
         ;;
       ci-allow-unlocked-pyproject)
-        if [ "$dir" = "." ]; then lp="uv.lock"; else lp="$dir/uv.lock"; fi
-        if printf '%s\n' "$tree" | grep -qx "$lp"; then
-          echo "STALE   $repo: $p ($lp exists)"
+        if [ "$dir" = "." ]; then
+          up_stale=1
+          while IFS= read -r pf; do
+            [ -n "$pf" ] || continue
+            pd=$(dirname "$pf")
+            if [ "$pd" = "." ]; then lp="uv.lock"; else lp="$pd/uv.lock"; fi
+            printf '%s\n' "$tree" | grep -qx "$lp" && continue
+            if [ "$pd" != "." ] \
+                && printf '%s\n' "$tree" | grep -qx "$pd/.github/ci-allow-unlocked-pyproject"; then
+              continue
+            fi
+            up_stale=0
+            break
+          done < <(printf '%s\n' "$tree" | grep -E '(^|/)pyproject\.toml$')
+          [ "$up_stale" = 0 ] \
+            || echo "STALE   $repo: $p (every pyproject dir has uv.lock or its own sentinel)"
+        elif printf '%s\n' "$tree" | grep -qx "$dir/uv.lock"; then
+          echo "STALE   $repo: $p ($dir/uv.lock exists)"
         elif ! printf '%s\n' "$tree" | grep -qE "(^|/)pyproject\.toml$"; then
           echo "STALE   $repo: $p (no pyproject.toml)"
         fi

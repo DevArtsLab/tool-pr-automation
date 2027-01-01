@@ -38,4 +38,9 @@ jobs:
       - name: Require stub-schema bump with payload changes
         env:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
-        run: .github/scripts/check-stub-schema-bump.sh "$BASE"
+        run: |
+          if [ -z "$BASE" ]; then
+            echo "NOTE  no base ref on $GITHUB_EVENT_NAME; skipping stub-schema check"
+            exit 0
+          fi
+          .github/scripts/check-stub-schema-bump.sh "$BASE"
