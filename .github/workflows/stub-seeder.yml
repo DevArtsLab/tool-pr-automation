@@ -477,7 +477,7 @@ jobs:
                 gh api -X POST "repos/$ORG/$repo/git/refs" -f ref="refs/heads/$branch" -f sha="$base_sha" >/dev/null
               fi
 
-              for d in ${deletions[@]+"${deletions[@]}"}; do
+              for d in "${deletions[@]+"${deletions[@]}"}"; do
                 enc_d=$(jq -rn --arg v "$d" '$v | @uri')
                 file_sha=$(gh api "repos/$ORG/$repo/contents/$enc_d?ref=$branch" --jq .sha)
                 msg="stub-seeder: remove $d (moved to hub)"
@@ -488,7 +488,7 @@ jobs:
                   -f "sha=$file_sha" >/dev/null
               done
 
-              for f in ${missing[@]+"${missing[@]}"} ${updates[@]+"${updates[@]}"}; do
+              for f in "${missing[@]+"${missing[@]}"}" "${updates[@]+"${updates[@]}"}"; do
                 dest=${f%% (*}
                 verb=add
                 case "$f" in *"(legacy"*|*"(schema"*) verb=update ;; esac
@@ -518,7 +518,7 @@ jobs:
                   "${sha_arg[@]}" >/dev/null
               done
 
-              for p in ${codeowners_patch[@]+"${codeowners_patch[@]}"}; do
+              for p in "${codeowners_patch[@]+"${codeowners_patch[@]}"}"; do
                 enc_p=$(jq -rn --arg v "$p" '$v | @uri')
                 file_sha=$(gh api "repos/$ORG/$repo/contents/$enc_p?ref=$branch" --jq .sha)
                 content=$(printf '%s\n**/.github/*allow-* @%s\n' \
