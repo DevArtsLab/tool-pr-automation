@@ -308,6 +308,28 @@ jobs:
                   codeowners_body=$FETCHED
                 fi
               fi
+              while IFS= read -r sp; do
+                [ -n "$sp" ] || continue
+                sname=${sp##*/}
+                sdir=${sp%/.github/"$sname"}
+                { [ -z "$sdir" ] || [ "$sdir" = "$sp" ]; } && sdir=.
+                case "$sname" in
+                  ci-allow-no-ecosystem)
+                    grep -qE '(^|/)(package\.json|pyproject\.toml|requirements[^/]*\.txt|test_[^/]*\.py|[^/]*_test\.py)$' <<< "$tree_paths" \
+                      && deletions+=("$sp") ;;
+                  ci-allow-unlocked-pyproject)
+                    if [ "$sdir" = "." ]; then slp="uv.lock"; else slp="$sdir/uv.lock"; fi
+                    if grep -qx "$slp" <<< "$tree_paths" \
+                        || ! grep -qE '(^|/)pyproject\.toml$' <<< "$tree_paths"; then
+                      deletions+=("$sp")
+                    fi ;;
+                  ci-allow-install-scripts)
+                    grep -qE '(^|/)package\.json$' <<< "$tree_paths" || deletions+=("$sp") ;;
+                  ci-allow-source-builds)
+                    grep -qE '(^|/)pyproject\.toml$' <<< "$tree_paths" || deletions+=("$sp") ;;
+                  *allow-*) deletions+=("$sp") ;;
+                esac
+              done < <(printf '%s\n' "$tree_paths" | grep -E '(^|/)\.github/[^/{}%]*allow-')
               if in_list no-ecosystem "${missing_sentinels[@]}"; then
                 if ! grep -qE '(^|/)(package\.json|pyproject\.toml|requirements[^/]*\.txt|test_[^/]*\.py|[^/]*_test\.py)$' <<< "$tree_paths"; then
                   if grep -qE '(^|/)(go\.mod|Cargo\.toml|Gemfile|composer\.json|pom\.xml|[^/]*\.gradle(\.kts)?|Pipfile|[^/]*\.csproj|[^/]*\.sln|mix\.exs|deno\.jsonc?|pubspec\.yaml|Package\.swift)$' <<< "$tree_paths"; then
@@ -328,10 +350,11 @@ jobs:
                   fi
                   grep -qx "$lp" <<< "$tree_paths" && continue
                   grep -qx "$sp" <<< "$tree_paths" && continue
+                  grep -qx ".github/ci-allow-unlocked-pyproject" <<< "$tree_paths" && continue
                   fetch_file "$pf" || { rc=$?; [ "$rc" = 3 ] && continue; break; }
                   if printf '%s' "$FETCHED" \
                       | grep -Eq '^[[:space:]]*\[[[:space:]]*project[[:space:]]*\]'; then
-                    missing+=(".github/ci-allow-unlocked-pyproject")
+                    missing+=("$sp")
                     break
                   fi
                 done < <(printf '%s\n' "$tree_paths" | grep -E '(^|/)pyproject\.toml$')
@@ -443,7 +466,7 @@ jobs:
                 if [ "$dest" = ".github/CODEOWNERS" ]; then
                   content=$(printf '/.github/workflows/ @%s\n/.github/scripts/ @%s\n/.github/ci-allow-no-ecosystem @%s\n/.github/ci-allow-unlocked-pyproject @%s\n/.github/ci-allow-source-builds @%s\n/.github/ci-allow-install-scripts @%s\n/.github/allow-* @%s\n' \
                     "${OWNER:?set FLEET_OWNER repo variable}" "$OWNER" "$OWNER" "$OWNER" "$OWNER" "$OWNER" "$OWNER" | base64)
-                elif [[ "$dest" == .github/ci-allow-* ]]; then
+                elif [[ "$dest" == *ci-allow-* ]]; then
                   content=$(printf '\n' | base64)
                 else
                   if is_canary "$repo"; then
