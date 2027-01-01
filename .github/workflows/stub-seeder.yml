@@ -315,8 +315,10 @@ jobs:
                 { [ -z "$sdir" ] || [ "$sdir" = "$sp" ]; } && sdir=.
                 case "$sname" in
                   ci-allow-no-ecosystem)
-                    grep -qE '(^|/)(package\.json|pyproject\.toml|requirements[^/]*\.txt|test_[^/]*\.py|[^/]*_test\.py)$' <<< "$tree_paths" \
-                      && deletions+=("$sp") ;;
+                    if [ "$sdir" != "." ] \
+                        || grep -qE '(^|/)(package\.json|pyproject\.toml|requirements[^/]*\.txt|test_[^/]*\.py|[^/]*_test\.py)$' <<< "$tree_paths"; then
+                      deletions+=("$sp")
+                    fi ;;
                   ci-allow-unlocked-pyproject)
                     if [ "$sdir" = "." ]; then
                       up_stale=1
@@ -340,7 +342,8 @@ jobs:
                   ci-allow-install-scripts)
                     grep -qE '(^|/)package\.json$' <<< "$tree_paths" || deletions+=("$sp") ;;
                   ci-allow-source-builds)
-                    grep -qE '(^|/)pyproject\.toml$' <<< "$tree_paths" || deletions+=("$sp") ;;
+                    grep -qE '(^|/)(pyproject\.toml|requirements[^/]*\.txt|requirements/[^/]*\.txt)$' <<< "$tree_paths" \
+                      || deletions+=("$sp") ;;
                   *allow-*) deletions+=("$sp") ;;
                 esac
               done < <(printf '%s\n' "$tree_paths" | grep -E '(^|/)\.github/[^/{}%]*allow-')

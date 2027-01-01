@@ -42,7 +42,9 @@ for repo in $repos; do
     esac
     case "$name" in
       ci-allow-no-ecosystem)
-        if printf '%s\n' "$tree" | grep -qE '(^|/)(package\.json|pyproject\.toml|requirements[^/]*\.txt|test_[^/]*\.py|[^/]*_test\.py)$'; then
+        if [ "$dir" != "." ]; then
+          echo "STALE   $repo: $p (ci only reads the root .github/ci-allow-no-ecosystem)"
+        elif printf '%s\n' "$tree" | grep -qE '(^|/)(package\.json|pyproject\.toml|requirements[^/]*\.txt|test_[^/]*\.py|[^/]*_test\.py)$'; then
           echo "STALE   $repo: $p (repo has a manifest or test suite)"
         fi
         ;;
@@ -75,8 +77,8 @@ for repo in $repos; do
         fi
         ;;
       ci-allow-source-builds)
-        if ! printf '%s\n' "$tree" | grep -qE '(^|/)pyproject\.toml$'; then
-          echo "STALE   $repo: $p (no pyproject.toml)"
+        if ! printf '%s\n' "$tree" | grep -qE '(^|/)(pyproject\.toml|requirements[^/]*\.txt|requirements/[^/]*\.txt)$'; then
+          echo "STALE   $repo: $p (no pyproject.toml or requirements files)"
         fi
         ;;
     esac
