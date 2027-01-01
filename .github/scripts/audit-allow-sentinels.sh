@@ -30,7 +30,9 @@ for repo in $repos; do
     | grep -vE '(^|/)(node_modules|\.venv)/' || true)
   [[ -n "$tree" ]] || { echo "WARN  $repo: tree unreadable"; continue; }
 
-  sentinels=$(printf '%s\n' "$tree" | grep -E '(^|/)\.github/[^/{}%]*allow-' || true)
+  sentinels=$(printf '%s' "$tree_json" | jq -r '.tree[] | select(.type == "blob") | .path' \
+    | grep -vE '(^|/)(node_modules|\.venv)/' \
+    | grep -E '(^|/)\.github/[^/{}%]*allow-[^/{}%]*$' || true)
   [[ -n "$sentinels" ]] || continue
 
   while IFS= read -r p; do

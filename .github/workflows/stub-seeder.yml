@@ -225,6 +225,7 @@ jobs:
               done
             fi
             tree_paths=""
+            tree_files=""
             if [ "$lookup_failed" = 0 ]; then
               def_branch=$(gh api "repos/$ORG/$repo" --jq .default_branch) || lookup_failed=1
               if [ "$lookup_failed" = 0 ]; then
@@ -235,6 +236,9 @@ jobs:
                     lookup_failed=1
                   else
                     tree_paths=$(printf '%s' "$tree_json" | jq -r '.tree[].path' \
+                      | grep -vE '(^|/)(node_modules|\.venv)/' || true)
+                    tree_files=$(printf '%s' "$tree_json" \
+                      | jq -r '.tree[] | select(.type == "blob") | .path' \
                       | grep -vE '(^|/)(node_modules|\.venv)/' || true)
                   fi
                 fi
@@ -356,7 +360,7 @@ jobs:
                     fi ;;
                   *allow-*) echo "WARN  $repo: $sp is not a known ci-allow-* sentinel; not swept" ;;
                 esac
-              done < <(printf '%s\n' "$tree_paths" | grep -E '(^|/)\.github/[^/{}%]*allow-')
+              done < <(printf '%s\n' "$tree_files" | grep -E '(^|/)\.github/[^/{}%]*allow-[^/{}%]*$')
               if in_list no-ecosystem "${missing_sentinels[@]}"; then
                 if ! grep -qE '(^|/)(package\.json|pyproject\.toml|requirements[^/]*\.txt|test_[^/]*\.py|[^/]*_test\.py)$' <<< "$tree_paths"; then
                   if grep -qE '(^|/)(go\.mod|Cargo\.toml|Gemfile|composer\.json|pom\.xml|[^/]*\.gradle(\.kts)?|Pipfile|[^/]*\.csproj|[^/]*\.sln|mix\.exs|deno\.jsonc?|pubspec\.yaml|Package\.swift)$' <<< "$tree_paths"; then
