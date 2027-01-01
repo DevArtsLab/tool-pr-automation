@@ -56,9 +56,9 @@ for repo in $repos; do
             [ -n "$pf" ] || continue
             pd=$(dirname "$pf")
             if [ "$pd" = "." ]; then lp="uv.lock"; else lp="$pd/uv.lock"; fi
-            printf '%s\n' "$tree" | grep -qx "$lp" && continue
+            printf '%s\n' "$tree" | grep -qxF "$lp" && continue
             if [ "$pd" != "." ] \
-                && printf '%s\n' "$tree" | grep -qx "$pd/.github/ci-allow-unlocked-pyproject"; then
+                && printf '%s\n' "$tree" | grep -qxF "$pd/.github/ci-allow-unlocked-pyproject"; then
               continue
             fi
             up_stale=0
@@ -66,9 +66,9 @@ for repo in $repos; do
           done < <(printf '%s\n' "$tree" | grep -E '(^|/)pyproject\.toml$')
           [ "$up_stale" = 0 ] \
             || echo "STALE   $repo: $p (every pyproject dir has uv.lock or its own sentinel)"
-        elif printf '%s\n' "$tree" | grep -qx "$dir/uv.lock"; then
+        elif printf '%s\n' "$tree" | grep -qxF "$dir/uv.lock"; then
           echo "STALE   $repo: $p ($dir/uv.lock exists)"
-        elif ! printf '%s\n' "$tree" | grep -qx "$dir/pyproject.toml"; then
+        elif ! printf '%s\n' "$tree" | grep -qxF "$dir/pyproject.toml"; then
           echo "STALE   $repo: $p (no $dir/pyproject.toml)"
         fi
         ;;
@@ -77,7 +77,7 @@ for repo in $repos; do
           if ! printf '%s\n' "$tree" | grep -qE '(^|/)package\.json$'; then
             echo "STALE   $repo: $p (no package.json)"
           fi
-        elif ! printf '%s\n' "$tree" | grep -qx "$dir/package.json"; then
+        elif ! printf '%s\n' "$tree" | grep -qxF "$dir/package.json"; then
           echo "STALE   $repo: $p (no $dir/package.json)"
         fi
         ;;

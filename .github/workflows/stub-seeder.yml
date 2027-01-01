@@ -273,7 +273,7 @@ jobs:
                   if [ "$ws_path" = "." ]; then prefix=""; rel="$dir"
                   else prefix="$ws_path/"; rel="${dir#"$ws_path"/}"; fi
                   globs=""
-                  if grep -qx "${prefix}pnpm-workspace.yaml" <<< "$tree_paths"; then
+                  if grep -qxF "${prefix}pnpm-workspace.yaml" <<< "$tree_paths"; then
                     fetch_file "${prefix}pnpm-workspace.yaml" || { rc=$?; [ "$rc" = 3 ] || return 1; }
                     if ! is_crypted "${prefix}pnpm-workspace.yaml"; then
                       globs=$(printf '%s' "$FETCHED" \
@@ -281,7 +281,7 @@ jobs:
                         | sed -n 's/^[[:space:]]*-[[:space:]]*//p' \
                         | sed 's/[[:space:]]*$//' | tr -d "'\"")
                     fi
-                  elif grep -qx "${prefix}package.json" <<< "$tree_paths"; then
+                  elif grep -qxF "${prefix}package.json" <<< "$tree_paths"; then
                     fetch_file "${prefix}package.json" || { rc=$?; [ "$rc" = 3 ] || return 1; }
                     if ! is_crypted "${prefix}package.json"; then
                       globs=$(printf '%s' "$FETCHED" \
@@ -326,23 +326,23 @@ jobs:
                         [ -n "$pf" ] || continue
                         pd=$(dirname "$pf")
                         if [ "$pd" = "." ]; then lp="uv.lock"; else lp="$pd/uv.lock"; fi
-                        grep -qx "$lp" <<< "$tree_paths" && continue
+                        grep -qxF "$lp" <<< "$tree_paths" && continue
                         if [ "$pd" != "." ] \
-                            && grep -qx "$pd/.github/ci-allow-unlocked-pyproject" <<< "$tree_paths"; then
+                            && grep -qxF "$pd/.github/ci-allow-unlocked-pyproject" <<< "$tree_paths"; then
                           continue
                         fi
                         up_stale=0
                         break
                       done < <(printf '%s\n' "$tree_paths" | grep -E '(^|/)pyproject\.toml$')
                       [ "$up_stale" = 0 ] || deletions+=("$sp")
-                    elif grep -qx "$sdir/uv.lock" <<< "$tree_paths" \
-                        || ! grep -qx "$sdir/pyproject.toml" <<< "$tree_paths"; then
+                    elif grep -qxF "$sdir/uv.lock" <<< "$tree_paths" \
+                        || ! grep -qxF "$sdir/pyproject.toml" <<< "$tree_paths"; then
                       deletions+=("$sp")
                     fi ;;
                   ci-allow-install-scripts)
                     if [ "$sdir" = "." ]; then
                       grep -qE '(^|/)package\.json$' <<< "$tree_paths" || deletions+=("$sp")
-                    elif ! grep -qx "$sdir/package.json" <<< "$tree_paths"; then
+                    elif ! grep -qxF "$sdir/package.json" <<< "$tree_paths"; then
                       deletions+=("$sp")
                     fi ;;
                   ci-allow-source-builds)
@@ -375,9 +375,9 @@ jobs:
                   else
                     lp="$pd/uv.lock"; sp="$pd/.github/ci-allow-unlocked-pyproject"
                   fi
-                  grep -qx "$lp" <<< "$tree_paths" && continue
-                  grep -qx "$sp" <<< "$tree_paths" && continue
-                  grep -qx ".github/ci-allow-unlocked-pyproject" <<< "$tree_paths" && continue
+                  grep -qxF "$lp" <<< "$tree_paths" && continue
+                  grep -qxF "$sp" <<< "$tree_paths" && continue
+                  grep -qxF ".github/ci-allow-unlocked-pyproject" <<< "$tree_paths" && continue
                   fetch_file "$pf" || { rc=$?; [ "$rc" = 3 ] && continue; break; }
                   if printf '%s' "$FETCHED" \
                       | grep -Eq '^[[:space:]]*\[[[:space:]]*project[[:space:]]*\]'; then
@@ -392,7 +392,7 @@ jobs:
                 locked=0
                 for lf in pnpm-lock.yaml package-lock.json yarn.lock; do
                   if [ "$nd" = "." ]; then cand="$lf"; else cand="$nd/$lf"; fi
-                  if grep -qx "$cand" <<< "$tree_paths"; then locked=1; break; fi
+                  if grep -qxF "$cand" <<< "$tree_paths"; then locked=1; break; fi
                 done
                 if [ "$locked" = 0 ] && ! workspace_covers "$nd" \
                     && [ "$lookup_failed" = 0 ]; then
@@ -437,14 +437,14 @@ jobs:
               if [ "$vis" = "public" ]; then
                 if repo_vars=$(gh variable list -R "$ORG/$repo" --json name --jq '.[].name' 2>/dev/null); then
                   for v in LAB_AUTOMATION_CLIENT_ID FLEET_OWNER TRUSTED_APPROVERS REQUIRED_APPROVING_REVIEW_COUNT AUTO_MERGE_DISMISS_REVIEWERS; do
-                    grep -qx "$v" <<< "$repo_vars" \
+                    grep -qxF "$v" <<< "$repo_vars" \
                       && echo "WARN  $repo: public repo-level variable $v shadows org config"
                   done
                 else
                   echo "WARN  $repo: variable list unreadable; shadow checks skipped"
                 fi
                 if repo_secrets=$(gh secret list -R "$ORG/$repo" --json name --jq '.[].name' 2>/dev/null); then
-                  grep -qx LAB_AUTOMATION_PRIVATE_KEY <<< "$repo_secrets" \
+                  grep -qxF LAB_AUTOMATION_PRIVATE_KEY <<< "$repo_secrets" \
                     && echo "WARN  $repo: public repo-level LAB_AUTOMATION_PRIVATE_KEY; keep secrets org-scoped"
                 else
                   echo "WARN  $repo: secret list unreadable; shadow checks skipped"

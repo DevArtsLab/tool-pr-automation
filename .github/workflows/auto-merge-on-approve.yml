@@ -78,7 +78,6 @@ jobs:
           private-key: ${{ secrets.LAB_AUTOMATION_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-          permission-checks: read
 
       - name: Resolve approved PR
         id: approved
@@ -367,11 +366,11 @@ jobs:
           private-key: ${{ secrets.LAB_AUTOMATION_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-          permission-checks: read
 
       - name: Merge approved PR
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          JOB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APPROVERS: ${{ vars.TRUSTED_APPROVERS }}
           REQUIRED_APPROVING_REVIEW_COUNT: ${{ vars.REQUIRED_APPROVING_REVIEW_COUNT }}
           REPO: ${{ github.repository }}
@@ -455,7 +454,8 @@ jobs:
               ;;
           esac
 
-          if ! check_runs=$(gh api "repos/$REPO/commits/$current_sha/check-runs" --paginate 2>/dev/null); then
+          if ! check_runs=$(GH_TOKEN="$JOB_TOKEN" \
+              gh api "repos/$REPO/commits/$current_sha/check-runs" --paginate 2>/dev/null); then
             echo "check-runs lookup failed; refusing merge"
             exit 0
           fi
