@@ -38,7 +38,11 @@ jobs:
       - name: Require stub-schema bump with payload changes
         env:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ]; then
+            BASE=$(git merge-base HEAD "origin/$DEFAULT_BRANCH")
+          fi
           if [ -z "$BASE" ]; then
             echo "NOTE  no base ref on $GITHUB_EVENT_NAME; skipping stub-schema check"
             exit 0
