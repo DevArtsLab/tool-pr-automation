@@ -1,4 +1,4 @@
-# stub-schema: 2
+# stub-schema: 3
 name: auto-merge-on-approve
 
 on:

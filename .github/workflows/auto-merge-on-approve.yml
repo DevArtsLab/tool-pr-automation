@@ -276,6 +276,27 @@ jobs:
                 ;;
             esac
 
+            if ! check_runs=$(gh api "repos/$REPO/commits/$current_sha/check-runs" --paginate 2>/dev/null); then
+              echo "PR #$pr: check-runs lookup failed; holding"
+              continue
+            fi
+            sonar_run=$(printf '%s' "$check_runs" | jq -s \
+              '[.[].check_runs[] | select(.name == "SonarCloud Code Analysis")]
+               | sort_by(.completed_at) | last // empty')
+            if [ -n "$sonar_run" ]; then
+              sonar_status=$(printf '%s' "$sonar_run" | jq -r .status)
+              if [ "$sonar_status" != "completed" ]; then
+                echo "PR #$pr: SonarCloud analysis still $sonar_status; waiting for the check_run event"
+                continue
+              fi
+              new_issues=$(printf '%s' "$sonar_run" | jq -r '.output.summary // ""' \
+                | grep -oE '\[[0-9]+ New issues\]' | grep -oE '[0-9]+' | head -1)
+              if [ "${new_issues:-0}" -gt 0 ]; then
+                echo "PR #$pr: SonarCloud reports $new_issues new issue(s); holding merge until zero"
+                continue
+              fi
+            fi
+
             resolved=$(printf '%s' "$resolved" | jq -c --arg pr "$pr" --arg sha "$approved_sha" \
               '. + [{pr: ($pr | tonumber), approved_sha: $sha}]')
           done
@@ -425,6 +446,28 @@ jobs:
               exit 0
               ;;
           esac
+
+          if ! check_runs=$(gh api "repos/$REPO/commits/$current_sha/check-runs" --paginate 2>/dev/null); then
+            echo "check-runs lookup failed; refusing merge"
+            exit 0
+          fi
+          sonar_run=$(printf '%s' "$check_runs" | jq -s \
+            '[.[].check_runs[] | select(.name == "SonarCloud Code Analysis")]
+             | sort_by(.completed_at) | last // empty')
+          if [ -n "$sonar_run" ]; then
+            sonar_status=$(printf '%s' "$sonar_run" | jq -r .status)
+            if [ "$sonar_status" != "completed" ]; then
+              echo "SonarCloud analysis still $sonar_status; refusing merge until it completes"
+              exit 0
+            fi
+            new_issues=$(printf '%s' "$sonar_run" | jq -r '.output.summary // ""' \
+              | grep -oE '\[[0-9]+ New issues\]' | grep -oE '[0-9]+' | head -1)
+            if [ "${new_issues:-0}" -gt 0 ]; then
+              echo "SonarCloud reports $new_issues new issue(s); refusing merge until zero"
+              exit 0
+            fi
+          fi
+
           delete_branch=()
           case "$head_branch" in
             "$DEFAULT_BRANCH"|main|master|develop|dev|stage|staging|production|gh-pages|release/*)
