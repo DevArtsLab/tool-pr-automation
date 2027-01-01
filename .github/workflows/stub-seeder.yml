@@ -303,7 +303,7 @@ jobs:
                 fetch_file "$codeowners_path" || true
                 if [ "$lookup_failed" = 0 ] && ! is_crypted "$codeowners_path" \
                     && ! printf '%s\n' "$FETCHED" \
-                    | grep -Eq '^[[:space:]]*(\*|/\.github/?|/\.github/(\*|\*allow-\*|ci-allow-[^[:space:]]*))[[:space:]]'; then
+                    | grep -Eq '^[[:space:]]*(\*+|\.github(/?|/\*)|\*\*/\.github(/?|/(\*|\*allow-\*|ci-allow-[^[:space:]]*))|\*allow-\*|ci-allow-[^[:space:]]*)[[:space:]]'; then
                   codeowners_patch=("$codeowners_path")
                   codeowners_body=$FETCHED
                 fi
@@ -382,7 +382,6 @@ jobs:
                   if printf '%s' "$FETCHED" \
                       | grep -Eq '^[[:space:]]*\[[[:space:]]*project[[:space:]]*\]'; then
                     missing+=("$sp")
-                    break
                   fi
                 done < <(printf '%s\n' "$tree_paths" | grep -E '(^|/)pyproject\.toml$')
               fi
@@ -466,7 +465,7 @@ jobs:
               [ "${#deletions[@]}" -eq 0 ] || echo "DEL   $repo: ${deletions[*]}"
               [ "${#drifted[@]}" -eq 0 ] || echo "DRIFT $repo: ${drifted[*]}"
               [ "${#codeowners_patch[@]}" -eq 0 ] \
-                || echo "MISS  $repo: ${codeowners_patch[*]} lacks a /.github/*allow-* rule"
+                || echo "MISS  $repo: ${codeowners_patch[*]} lacks a **/.github/*allow-* rule"
               [ "$APPLY" = "true" ] || exit 0
 
               def=$(gh api "repos/$ORG/$repo" --jq .default_branch)
@@ -480,8 +479,10 @@ jobs:
 
               for d in ${deletions[@]+"${deletions[@]}"}; do
                 file_sha=$(gh api "repos/$ORG/$repo/contents/$d?ref=$branch" --jq .sha)
+                msg="stub-seeder: remove $d (moved to hub)"
+                case "$d" in *allow-*) msg="stub-seeder: remove stale sentinel $d" ;; esac
                 gh api -X DELETE "repos/$ORG/$repo/contents/$d" \
-                  -f message="stub-seeder: remove $d (moved to hub)" \
+                  -f message="$msg" \
                   -f branch="$branch" \
                   -f "sha=$file_sha" >/dev/null
               done
@@ -491,7 +492,7 @@ jobs:
                 verb=add
                 case "$f" in *"(legacy"*|*"(schema"*) verb=update ;; esac
                 if [ "$dest" = ".github/CODEOWNERS" ]; then
-                  content=$(printf '/.github/workflows/ @%s\n/.github/scripts/ @%s\n/.github/ci-allow-no-ecosystem @%s\n/.github/ci-allow-unlocked-pyproject @%s\n/.github/ci-allow-source-builds @%s\n/.github/ci-allow-install-scripts @%s\n/.github/allow-* @%s\n' \
+                  content=$(printf '/.github/workflows/ @%s\n/.github/scripts/ @%s\n/.github/ci-allow-no-ecosystem @%s\n/.github/ci-allow-unlocked-pyproject @%s\n/.github/ci-allow-source-builds @%s\n/.github/ci-allow-install-scripts @%s\n**/.github/*allow-* @%s\n' \
                     "${OWNER:?set FLEET_OWNER repo variable}" "$OWNER" "$OWNER" "$OWNER" "$OWNER" "$OWNER" "$OWNER" | base64)
                 elif [[ "$dest" == *ci-allow-* ]]; then
                   content=$(printf '\n' | base64)
@@ -517,7 +518,7 @@ jobs:
 
               for p in ${codeowners_patch[@]+"${codeowners_patch[@]}"}; do
                 file_sha=$(gh api "repos/$ORG/$repo/contents/$p?ref=$branch" --jq .sha)
-                content=$(printf '%s\n/.github/*allow-* @%s\n' \
+                content=$(printf '%s\n**/.github/*allow-* @%s\n' \
                   "$codeowners_body" "${OWNER:?set FLEET_OWNER repo variable}" | base64)
                 gh api -X PUT "repos/$ORG/$repo/contents/$p" \
                   -f message="stub-seeder: update $p" \
@@ -536,7 +537,7 @@ jobs:
                 [ "${#missing[@]}" -eq 0 ] || pr_body="$pr_body"$'\n\n'"Added: ${missing[*]}"
                 [ "${#updates[@]}" -eq 0 ] || pr_body="$pr_body"$'\n'"Updated: ${updates[*]}"
                 [ "${#deletions[@]}" -eq 0 ] || pr_body="$pr_body"$'\n'"Removed: ${deletions[*]}"
-                [ "${#codeowners_patch[@]}" -eq 0 ] || pr_body="$pr_body"$'\n'"Updated: ${codeowners_patch[*]} (/.github/*allow-* rule)"
+                [ "${#codeowners_patch[@]}" -eq 0 ] || pr_body="$pr_body"$'\n'"Updated: ${codeowners_patch[*]} (**/.github/*allow-* rule)"
                 if gh pr create -R "$ORG/$repo" --base "$def" --head "$branch" \
                   --title "stub-seeder: install reusable caller stubs" \
                   --body "$pr_body"; then
