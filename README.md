@@ -13,12 +13,12 @@ DevArts Lab project. Agent conventions: [AGENTS.md](AGENTS.md).
 
 ## Workflows
 
-| File                          | Caller triggers                                            | Consumed secret             |
-| ----------------------------- | ---------------------------------------------------------- | --------------------------- |
-| `actions/ci` (composite)     | push, pull_request, workflow_dispatch                      | none                        |
-| `auto-pr.yml`                 | push                                                       | LAB_AUTOMATION_PRIVATE_KEY  |
-| `auto-merge-on-approve.yml`   | pull_request_review, check_run, workflow_run (workflow ci) | LAB_AUTOMATION_PRIVATE_KEY  |
-| `conflict-watch.yml`          | push, pull_request, cron, workflow_dispatch                | none (mapping optional)     |
+| File                        | Caller triggers                                            | Consumed secret            |
+| --------------------------- | ---------------------------------------------------------- | -------------------------- |
+| `actions/ci` (composite)    | push, pull_request, workflow_dispatch                      | none                       |
+| `auto-pr.yml`               | push                                                       | LAB_AUTOMATION_PRIVATE_KEY |
+| `auto-merge-on-approve.yml` | pull_request_review, check_run, workflow_run (workflow ci) | LAB_AUTOMATION_PRIVATE_KEY |
+| `conflict-watch.yml`        | push, pull_request, cron, workflow_dispatch                | none (mapping optional)    |
 
 ## Consuming
 
@@ -33,6 +33,12 @@ DevArts Lab project. Agent conventions: [AGENTS.md](AGENTS.md).
 - `v1-canary` moves on every merge to `main`; canary cohort repos absorb each release first.
 - `v1` promotes only after the canary bake: one green end-to-end cycle per canary repo or 7 days clean.
 - Rollback: repoint `v1` to the previous sha; no per-repo PRs needed.
+- Promotion checklist for a payload change:
+  - bump `# stub-schema: N` in the touched `stubs/` file (hub CI job `stub-schema` fails without it)
+  - land the change on `main`; move `v1-canary` to the merge sha
+  - confirm the bake: one green auto-pr -> review -> auto-merge cycle per `canary-repos.txt` entry, or 7 days with no seeder DRIFT lines
+  - fast-forward `v1` to the same sha; caller stubs on `@v1` pick it up without PRs
+  - rollback: repoint `v1` to the previous sha; the seeder flags schema mismatches as UPD only when the remote is behind, so a `v1` rollback does not trigger stub rewrites
 
 ## Support
 

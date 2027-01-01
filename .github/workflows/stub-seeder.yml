@@ -225,6 +225,7 @@ jobs:
               done
             fi
             tree_paths=""
+            tree_files=""
             if [ "$lookup_failed" = 0 ]; then
               def_branch=$(gh api "repos/$ORG/$repo" --jq .default_branch) || lookup_failed=1
               if [ "$lookup_failed" = 0 ]; then
@@ -235,6 +236,9 @@ jobs:
                     lookup_failed=1
                   else
                     tree_paths=$(printf '%s' "$tree_json" | jq -r '.tree[].path' \
+                      | grep -vE '(^|/)(node_modules|\.venv)/' || true)
+                    tree_files=$(printf '%s' "$tree_json" \
+                      | jq -r '.tree[] | select(.type == "blob") | .path' \
                       | grep -vE '(^|/)(node_modules|\.venv)/' || true)
                   fi
                 fi
@@ -273,7 +277,7 @@ jobs:
                   if [ "$ws_path" = "." ]; then prefix=""; rel="$dir"
                   else prefix="$ws_path/"; rel="${dir#"$ws_path"/}"; fi
                   globs=""
-                  if grep -qx "${prefix}pnpm-workspace.yaml" <<< "$tree_paths"; then
+                  if grep -qxF "${prefix}pnpm-workspace.yaml" <<< "$tree_paths"; then
                     fetch_file "${prefix}pnpm-workspace.yaml" || { rc=$?; [ "$rc" = 3 ] || return 1; }
                     if ! is_crypted "${prefix}pnpm-workspace.yaml"; then
                       globs=$(printf '%s' "$FETCHED" \
@@ -281,7 +285,7 @@ jobs:
                         | sed -n 's/^[[:space:]]*-[[:space:]]*//p' \
                         | sed 's/[[:space:]]*$//' | tr -d "'\"")
                     fi
-                  elif grep -qx "${prefix}package.json" <<< "$tree_paths"; then
+                  elif grep -qxF "${prefix}package.json" <<< "$tree_paths"; then
                     fetch_file "${prefix}package.json" || { rc=$?; [ "$rc" = 3 ] || return 1; }
                     if ! is_crypted "${prefix}package.json"; then
                       globs=$(printf '%s' "$FETCHED" \
@@ -303,11 +307,60 @@ jobs:
                 fetch_file "$codeowners_path" || true
                 if [ "$lookup_failed" = 0 ] && ! is_crypted "$codeowners_path" \
                     && ! printf '%s\n' "$FETCHED" \
-                    | grep -Eq '^[[:space:]]*(\*|/\.github/?|/\.github/(\*|\*allow-\*|ci-allow-[^[:space:]]*))[[:space:]]'; then
+                    | grep -Eq '^[[:space:]]*(\*+|\.github(/?|/\*)|\*\*/\.github(/?|/(\*|\*allow-\*|ci-allow-[^[:space:]]*))|\*allow-\*|ci-allow-[^[:space:]]*)[[:space:]]'; then
                   codeowners_patch=("$codeowners_path")
                   codeowners_body=$FETCHED
                 fi
               fi
+              while IFS= read -r sp; do
+                [ -n "$sp" ] || continue
+                sname=${sp##*/}
+                sdir=${sp%/.github/"$sname"}
+                { [ -z "$sdir" ] || [ "$sdir" = "$sp" ]; } && sdir=.
+                case "$sname" in
+                  ci-allow-no-ecosystem)
+                    if [ "$sdir" != "." ] \
+                        || grep -qE '(^|/)(package\.json|pyproject\.toml|requirements[^/]*\.txt|test_[^/]*\.py|[^/]*_test\.py)$' <<< "$tree_paths"; then
+                      deletions+=("$sp")
+                    fi ;;
+                  ci-allow-unlocked-pyproject)
+                    if [ "$sdir" = "." ]; then
+                      up_stale=1
+                      while IFS= read -r pf; do
+                        [ -n "$pf" ] || continue
+                        pd=$(dirname "$pf")
+                        if [ "$pd" = "." ]; then lp="uv.lock"; else lp="$pd/uv.lock"; fi
+                        grep -qxF "$lp" <<< "$tree_paths" && continue
+                        if [ "$pd" != "." ] \
+                            && grep -qxF "$pd/.github/ci-allow-unlocked-pyproject" <<< "$tree_paths"; then
+                          continue
+                        fi
+                        up_stale=0
+                        break
+                      done < <(printf '%s\n' "$tree_paths" | grep -E '(^|/)pyproject\.toml$')
+                      [ "$up_stale" = 0 ] || deletions+=("$sp")
+                    elif grep -qxF "$sdir/uv.lock" <<< "$tree_paths" \
+                        || ! grep -qxF "$sdir/pyproject.toml" <<< "$tree_paths"; then
+                      deletions+=("$sp")
+                    fi ;;
+                  ci-allow-install-scripts)
+                    if [ "$sdir" = "." ]; then
+                      grep -qE '(^|/)package\.json$' <<< "$tree_paths" || deletions+=("$sp")
+                    elif ! grep -qxF "$sdir/package.json" <<< "$tree_paths"; then
+                      deletions+=("$sp")
+                    fi ;;
+                  ci-allow-source-builds)
+                    if [ "$sdir" = "." ]; then
+                      grep -qE '(^|/)(pyproject\.toml|requirements[^/]*\.txt|requirements/[^/]*\.txt)$' <<< "$tree_paths" \
+                        || deletions+=("$sp")
+                    else
+                      sdir_re=$(printf '%s' "$sdir" | sed 's/[^a-zA-Z0-9_/]/\\&/g')
+                      grep -qE "^$sdir_re/(pyproject\.toml|requirements[^/]*\.txt|requirements/[^/]*\.txt)$" <<< "$tree_paths" \
+                        || deletions+=("$sp")
+                    fi ;;
+                  *allow-*) echo "WARN  $repo: $sp is not a known ci-allow-* sentinel; not swept" ;;
+                esac
+              done < <(printf '%s\n' "$tree_files" | grep -E '(^|/)\.github/[^/{}%]*allow-[^/{}%]*$')
               if in_list no-ecosystem "${missing_sentinels[@]}"; then
                 if ! grep -qE '(^|/)(package\.json|pyproject\.toml|requirements[^/]*\.txt|test_[^/]*\.py|[^/]*_test\.py)$' <<< "$tree_paths"; then
                   if grep -qE '(^|/)(go\.mod|Cargo\.toml|Gemfile|composer\.json|pom\.xml|[^/]*\.gradle(\.kts)?|Pipfile|[^/]*\.csproj|[^/]*\.sln|mix\.exs|deno\.jsonc?|pubspec\.yaml|Package\.swift)$' <<< "$tree_paths"; then
@@ -326,13 +379,13 @@ jobs:
                   else
                     lp="$pd/uv.lock"; sp="$pd/.github/ci-allow-unlocked-pyproject"
                   fi
-                  grep -qx "$lp" <<< "$tree_paths" && continue
-                  grep -qx "$sp" <<< "$tree_paths" && continue
+                  grep -qxF "$lp" <<< "$tree_paths" && continue
+                  grep -qxF "$sp" <<< "$tree_paths" && continue
+                  grep -qxF ".github/ci-allow-unlocked-pyproject" <<< "$tree_paths" && continue
                   fetch_file "$pf" || { rc=$?; [ "$rc" = 3 ] && continue; break; }
                   if printf '%s' "$FETCHED" \
                       | grep -Eq '^[[:space:]]*\[[[:space:]]*project[[:space:]]*\]'; then
-                    missing+=(".github/ci-allow-unlocked-pyproject")
-                    break
+                    missing+=("$sp")
                   fi
                 done < <(printf '%s\n' "$tree_paths" | grep -E '(^|/)pyproject\.toml$')
               fi
@@ -342,7 +395,7 @@ jobs:
                 locked=0
                 for lf in pnpm-lock.yaml package-lock.json yarn.lock; do
                   if [ "$nd" = "." ]; then cand="$lf"; else cand="$nd/$lf"; fi
-                  if grep -qx "$cand" <<< "$tree_paths"; then locked=1; break; fi
+                  if grep -qxF "$cand" <<< "$tree_paths"; then locked=1; break; fi
                 done
                 if [ "$locked" = 0 ] && ! workspace_covers "$nd" \
                     && [ "$lookup_failed" = 0 ]; then
@@ -387,14 +440,14 @@ jobs:
               if [ "$vis" = "public" ]; then
                 if repo_vars=$(gh variable list -R "$ORG/$repo" --json name --jq '.[].name' 2>/dev/null); then
                   for v in LAB_AUTOMATION_CLIENT_ID FLEET_OWNER TRUSTED_APPROVERS REQUIRED_APPROVING_REVIEW_COUNT AUTO_MERGE_DISMISS_REVIEWERS; do
-                    grep -qx "$v" <<< "$repo_vars" \
+                    grep -qxF "$v" <<< "$repo_vars" \
                       && echo "WARN  $repo: public repo-level variable $v shadows org config"
                   done
                 else
                   echo "WARN  $repo: variable list unreadable; shadow checks skipped"
                 fi
                 if repo_secrets=$(gh secret list -R "$ORG/$repo" --json name --jq '.[].name' 2>/dev/null); then
-                  grep -qx LAB_AUTOMATION_PRIVATE_KEY <<< "$repo_secrets" \
+                  grep -qxF LAB_AUTOMATION_PRIVATE_KEY <<< "$repo_secrets" \
                     && echo "WARN  $repo: public repo-level LAB_AUTOMATION_PRIVATE_KEY; keep secrets org-scoped"
                 else
                   echo "WARN  $repo: secret list unreadable; shadow checks skipped"
@@ -416,7 +469,7 @@ jobs:
               [ "${#deletions[@]}" -eq 0 ] || echo "DEL   $repo: ${deletions[*]}"
               [ "${#drifted[@]}" -eq 0 ] || echo "DRIFT $repo: ${drifted[*]}"
               [ "${#codeowners_patch[@]}" -eq 0 ] \
-                || echo "MISS  $repo: ${codeowners_patch[*]} lacks a /.github/*allow-* rule"
+                || echo "MISS  $repo: ${codeowners_patch[*]} lacks a **/.github/*allow-* rule"
               [ "$APPLY" = "true" ] || exit 0
 
               def=$(gh api "repos/$ORG/$repo" --jq .default_branch)
@@ -428,22 +481,25 @@ jobs:
                 gh api -X POST "repos/$ORG/$repo/git/refs" -f ref="refs/heads/$branch" -f sha="$base_sha" >/dev/null
               fi
 
-              for d in ${deletions[@]+"${deletions[@]}"}; do
-                file_sha=$(gh api "repos/$ORG/$repo/contents/$d?ref=$branch" --jq .sha)
-                gh api -X DELETE "repos/$ORG/$repo/contents/$d" \
-                  -f message="stub-seeder: remove $d (moved to hub)" \
+              for d in "${deletions[@]+"${deletions[@]}"}"; do
+                enc_d=$(jq -rn --arg v "$d" '$v | @uri')
+                file_sha=$(gh api "repos/$ORG/$repo/contents/$enc_d?ref=$branch" --jq .sha)
+                msg="stub-seeder: remove $d (moved to hub)"
+                case "$d" in *allow-*) msg="stub-seeder: remove stale sentinel $d" ;; esac
+                gh api -X DELETE "repos/$ORG/$repo/contents/$enc_d" \
+                  -f message="$msg" \
                   -f branch="$branch" \
                   -f "sha=$file_sha" >/dev/null
               done
 
-              for f in ${missing[@]+"${missing[@]}"} ${updates[@]+"${updates[@]}"}; do
+              for f in "${missing[@]+"${missing[@]}"}" "${updates[@]+"${updates[@]}"}"; do
                 dest=${f%% (*}
                 verb=add
                 case "$f" in *"(legacy"*|*"(schema"*) verb=update ;; esac
                 if [ "$dest" = ".github/CODEOWNERS" ]; then
-                  content=$(printf '/.github/workflows/ @%s\n/.github/scripts/ @%s\n/.github/ci-allow-no-ecosystem @%s\n/.github/ci-allow-unlocked-pyproject @%s\n/.github/ci-allow-source-builds @%s\n/.github/ci-allow-install-scripts @%s\n/.github/allow-* @%s\n' \
+                  content=$(printf '/.github/workflows/ @%s\n/.github/scripts/ @%s\n/.github/ci-allow-no-ecosystem @%s\n/.github/ci-allow-unlocked-pyproject @%s\n/.github/ci-allow-source-builds @%s\n/.github/ci-allow-install-scripts @%s\n**/.github/*allow-* @%s\n' \
                     "${OWNER:?set FLEET_OWNER repo variable}" "$OWNER" "$OWNER" "$OWNER" "$OWNER" "$OWNER" "$OWNER" | base64)
-                elif [[ "$dest" == .github/ci-allow-* ]]; then
+                elif [[ "$dest" == *ci-allow-* ]]; then
                   content=$(printf '\n' | base64)
                 else
                   if is_canary "$repo"; then
@@ -454,22 +510,24 @@ jobs:
                   fi
                 fi
                 sha_arg=()
+                enc_dest=$(jq -rn --arg v "$dest" '$v | @uri')
                 if [ "$verb" = update ]; then
-                  file_sha=$(gh api "repos/$ORG/$repo/contents/$dest?ref=$branch" --jq .sha)
+                  file_sha=$(gh api "repos/$ORG/$repo/contents/$enc_dest?ref=$branch" --jq .sha)
                   sha_arg=(-f "sha=$file_sha")
                 fi
-                gh api -X PUT "repos/$ORG/$repo/contents/$dest" \
+                gh api -X PUT "repos/$ORG/$repo/contents/$enc_dest" \
                   -f message="stub-seeder: $verb $dest" \
                   -f branch="$branch" \
                   -f content="$content" \
                   "${sha_arg[@]}" >/dev/null
               done
 
-              for p in ${codeowners_patch[@]+"${codeowners_patch[@]}"}; do
-                file_sha=$(gh api "repos/$ORG/$repo/contents/$p?ref=$branch" --jq .sha)
-                content=$(printf '%s\n/.github/*allow-* @%s\n' \
+              for p in "${codeowners_patch[@]+"${codeowners_patch[@]}"}"; do
+                enc_p=$(jq -rn --arg v "$p" '$v | @uri')
+                file_sha=$(gh api "repos/$ORG/$repo/contents/$enc_p?ref=$branch" --jq .sha)
+                content=$(printf '%s\n**/.github/*allow-* @%s\n' \
                   "$codeowners_body" "${OWNER:?set FLEET_OWNER repo variable}" | base64)
-                gh api -X PUT "repos/$ORG/$repo/contents/$p" \
+                gh api -X PUT "repos/$ORG/$repo/contents/$enc_p" \
                   -f message="stub-seeder: update $p" \
                   -f branch="$branch" \
                   -f content="$content" \
@@ -486,7 +544,7 @@ jobs:
                 [ "${#missing[@]}" -eq 0 ] || pr_body="$pr_body"$'\n\n'"Added: ${missing[*]}"
                 [ "${#updates[@]}" -eq 0 ] || pr_body="$pr_body"$'\n'"Updated: ${updates[*]}"
                 [ "${#deletions[@]}" -eq 0 ] || pr_body="$pr_body"$'\n'"Removed: ${deletions[*]}"
-                [ "${#codeowners_patch[@]}" -eq 0 ] || pr_body="$pr_body"$'\n'"Updated: ${codeowners_patch[*]} (/.github/*allow-* rule)"
+                [ "${#codeowners_patch[@]}" -eq 0 ] || pr_body="$pr_body"$'\n'"Updated: ${codeowners_patch[*]} (**/.github/*allow-* rule)"
                 if gh pr create -R "$ORG/$repo" --base "$def" --head "$branch" \
                   --title "stub-seeder: install reusable caller stubs" \
                   --body "$pr_body"; then

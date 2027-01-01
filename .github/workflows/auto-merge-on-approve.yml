@@ -13,6 +13,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      checks: read
     if: >-
       (vars.TRUSTED_APPROVERS != '' || vars.REQUIRED_APPROVING_REVIEW_COUNT == '0') &&
       (
@@ -276,6 +277,31 @@ jobs:
                 ;;
             esac
 
+            if ! check_runs=$(gh api "repos/$REPO/commits/$current_sha/check-runs" --paginate 2>/dev/null); then
+              echo "PR #$pr: check-runs lookup failed; holding"
+              continue
+            fi
+            sonar_run=$(printf '%s' "$check_runs" | jq -s \
+              '[.[].check_runs[] | select(.name == "SonarCloud Code Analysis")]
+               | sort_by(.id) | last // empty')
+            if [ -n "$sonar_run" ]; then
+              sonar_status=$(printf '%s' "$sonar_run" | jq -r .status)
+              if [ "$sonar_status" != "completed" ]; then
+                echo "PR #$pr: SonarCloud analysis still $sonar_status; waiting for the check_run event"
+                continue
+              fi
+              new_issues=$(printf '%s' "$sonar_run" | jq -r '.output.summary // ""' \
+                | grep -oE '\[[0-9]+ New issues?\]' | grep -oE '[0-9]+' | head -1 || true)
+              if [ -z "$new_issues" ]; then
+                echo "PR #$pr: SonarCloud summary carries no new-issue count; holding"
+                continue
+              fi
+              if [ "$new_issues" -gt 0 ]; then
+                echo "PR #$pr: SonarCloud reports $new_issues new issue(s); holding merge until zero"
+                continue
+              fi
+            fi
+
             resolved=$(printf '%s' "$resolved" | jq -c --arg pr "$pr" --arg sha "$approved_sha" \
               '. + [{pr: ($pr | tonumber), approved_sha: $sha}]')
           done
@@ -285,6 +311,7 @@ jobs:
   merge:
     permissions:
       contents: read
+      checks: read
     needs: resolve
     if: needs.resolve.outputs.prs != '' && needs.resolve.outputs.prs != '[]'
     strategy:
@@ -343,6 +370,7 @@ jobs:
       - name: Merge approved PR
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          JOB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APPROVERS: ${{ vars.TRUSTED_APPROVERS }}
           REQUIRED_APPROVING_REVIEW_COUNT: ${{ vars.REQUIRED_APPROVING_REVIEW_COUNT }}
           REPO: ${{ github.repository }}
@@ -425,6 +453,33 @@ jobs:
               exit 0
               ;;
           esac
+
+          if ! check_runs=$(GH_TOKEN="$JOB_TOKEN" \
+              gh api "repos/$REPO/commits/$current_sha/check-runs" --paginate 2>/dev/null); then
+            echo "check-runs lookup failed; refusing merge"
+            exit 0
+          fi
+          sonar_run=$(printf '%s' "$check_runs" | jq -s \
+            '[.[].check_runs[] | select(.name == "SonarCloud Code Analysis")]
+             | sort_by(.id) | last // empty')
+          if [ -n "$sonar_run" ]; then
+            sonar_status=$(printf '%s' "$sonar_run" | jq -r .status)
+            if [ "$sonar_status" != "completed" ]; then
+              echo "SonarCloud analysis still $sonar_status; refusing merge until it completes"
+              exit 0
+            fi
+            new_issues=$(printf '%s' "$sonar_run" | jq -r '.output.summary // ""' \
+              | grep -oE '\[[0-9]+ New issues?\]' | grep -oE '[0-9]+' | head -1 || true)
+            if [ -z "$new_issues" ]; then
+              echo "SonarCloud summary carries no new-issue count; refusing merge"
+              exit 0
+            fi
+            if [ "$new_issues" -gt 0 ]; then
+              echo "SonarCloud reports $new_issues new issue(s); refusing merge until zero"
+              exit 0
+            fi
+          fi
+
           delete_branch=()
           case "$head_branch" in
             "$DEFAULT_BRANCH"|main|master|develop|dev|stage|staging|production|gh-pages|release/*)

@@ -21,3 +21,30 @@ jobs:
 
       - name: Declared-secret gate
         run: python3 .github/scripts/check-declared-secrets.py .github/workflows/*.yml .github/actions/*/action.yml
+
+  stub-schema:
+    name: stub-schema
+    permissions:
+      contents: read
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Require stub-schema bump with payload changes
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ]; then
+            BASE=$(git merge-base HEAD "origin/$DEFAULT_BRANCH")
+          fi
+          if [ -z "$BASE" ]; then
+            echo "NOTE  no base ref on $GITHUB_EVENT_NAME; skipping stub-schema check"
+            exit 0
+          fi
+          .github/scripts/check-stub-schema-bump.sh "$BASE"
