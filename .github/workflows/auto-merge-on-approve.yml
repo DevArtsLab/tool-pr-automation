@@ -377,6 +377,7 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           PR: ${{ matrix.item.pr }}
           APPROVED_SHA: ${{ matrix.item.approved_sha }}
+          HUB_REF: ${{ job.workflow_ref }}
         run: |
           approval_required=true
           [ "$REQUIRED_APPROVING_REVIEW_COUNT" = "0" ] && approval_required=false
@@ -454,31 +455,45 @@ jobs:
               ;;
           esac
 
-          if ! check_runs=$(GH_TOKEN="$JOB_TOKEN" \
-              gh api "repos/$REPO/commits/$current_sha/check-runs" --paginate 2>/dev/null); then
-            echo "check-runs lookup failed; refusing merge"
+          hub_repo="${HUB_REF%/.github/*}"
+          ref="${HUB_REF##*@}"
+          if ! [[ "$hub_repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || [ -z "$ref" ]; then
+            echo "job.workflow_ref is unpinnable; refusing merge"
             exit 0
           fi
-          sonar_run=$(printf '%s' "$check_runs" | jq -s \
-            '[.[].check_runs[] | select(.name == "SonarCloud Code Analysis")]
-             | sort_by(.id) | last // empty')
-          if [ -n "$sonar_run" ]; then
-            sonar_status=$(printf '%s' "$sonar_run" | jq -r .status)
-            if [ "$sonar_status" != "completed" ]; then
-              echo "SonarCloud analysis still $sonar_status; refusing merge until it completes"
-              exit 0
-            fi
-            new_issues=$(printf '%s' "$sonar_run" | jq -r '.output.summary // ""' \
-              | grep -oE '\[[0-9]+ New issues?\]' | grep -oE '[0-9]+' | head -1 || true)
-            if [ -z "$new_issues" ]; then
-              echo "SonarCloud summary carries no new-issue count; refusing merge"
-              exit 0
-            fi
-            if [ "$new_issues" -gt 0 ]; then
-              echo "SonarCloud reports $new_issues new issue(s); refusing merge until zero"
-              exit 0
-            fi
+          encoded_ref=$(jq -rn --arg v "$ref" '$v | @uri')
+          if ! manifest_meta=$(gh api "repos/$hub_repo/contents/.github/gates/manifest?ref=$encoded_ref"); then
+            echo "merge-gates manifest lookup failed; refusing merge"
+            exit 0
           fi
+          manifest_sha=$(printf '%s' "$manifest_meta" | jq -r .sha)
+          manifest="$RUNNER_TEMP/merge-gates.txt"
+          printf '%s' "$manifest_meta" | jq -r .content | base64 --decode > "$manifest"
+          if [ "$(git hash-object "$manifest")" != "$manifest_sha" ]; then
+            echo "merge-gates manifest integrity check failed; refusing merge"
+            exit 0
+          fi
+          while IFS= read -r gate || [ -n "$gate" ]; do
+            [ -n "$gate" ] || continue
+            if ! [[ "$gate" =~ ^[a-z0-9-]+$ ]]; then
+              echo "gate name '$gate' is unsafe; refusing merge"
+              exit 0
+            fi
+            if ! gate_meta=$(gh api "repos/$hub_repo/contents/.github/gates/$gate.sh?ref=$encoded_ref"); then
+              echo "gate '$gate' lookup failed; refusing merge"
+              exit 0
+            fi
+            gate_sha=$(printf '%s' "$gate_meta" | jq -r .sha)
+            gate_file="$RUNNER_TEMP/gate-$gate.sh"
+            printf '%s' "$gate_meta" | jq -r .content | base64 --decode > "$gate_file"
+            if [ "$(git hash-object "$gate_file")" != "$gate_sha" ]; then
+              echo "gate '$gate' integrity check failed; refusing merge"
+              exit 0
+            fi
+            if ! REPO="$REPO" SHA="$current_sha" GH_TOKEN="$JOB_TOKEN" bash "$gate_file"; then
+              exit 0
+            fi
+          done < "$manifest"
 
           delete_branch=()
           case "$head_branch" in
