@@ -462,7 +462,10 @@ jobs:
             exit 0
           fi
           encoded_ref=$(jq -rn --arg v "$ref" '$v | @uri')
-          manifest_meta=$(gh api "repos/$hub_repo/contents/.github/gates/manifest?ref=$encoded_ref")
+          if ! manifest_meta=$(gh api "repos/$hub_repo/contents/.github/gates/manifest?ref=$encoded_ref"); then
+            echo "merge-gates manifest lookup failed; refusing merge"
+            exit 0
+          fi
           manifest_sha=$(printf '%s' "$manifest_meta" | jq -r .sha)
           manifest="$RUNNER_TEMP/merge-gates.txt"
           printf '%s' "$manifest_meta" | jq -r .content | base64 --decode > "$manifest"
@@ -470,13 +473,16 @@ jobs:
             echo "merge-gates manifest integrity check failed; refusing merge"
             exit 0
           fi
-          while IFS= read -r gate; do
+          while IFS= read -r gate || [ -n "$gate" ]; do
             [ -n "$gate" ] || continue
             if ! [[ "$gate" =~ ^[a-z0-9-]+$ ]]; then
               echo "gate name '$gate' is unsafe; refusing merge"
               exit 0
             fi
-            gate_meta=$(gh api "repos/$hub_repo/contents/.github/gates/$gate.sh?ref=$encoded_ref")
+            if ! gate_meta=$(gh api "repos/$hub_repo/contents/.github/gates/$gate.sh?ref=$encoded_ref"); then
+              echo "gate '$gate' lookup failed; refusing merge"
+              exit 0
+            fi
             gate_sha=$(printf '%s' "$gate_meta" | jq -r .sha)
             gate_file="$RUNNER_TEMP/gate-$gate.sh"
             printf '%s' "$gate_meta" | jq -r .content | base64 --decode > "$gate_file"
